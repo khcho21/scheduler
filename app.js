@@ -6,7 +6,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- State Management ---
     const STORAGE_KEY = 'giga_scheduler_v3_data';
-    const SYNC_CODE_KEY = 'scheduler_sync_code';
     let currentDate = new Date();
     let selectedDateStr = null;
     let data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
@@ -16,7 +15,9 @@ document.addEventListener('DOMContentLoaded', () => {
     
     let holidays = window.KOREA_HOLIDAYS || {}; 
     let isSyncEnabled = false;
-    let syncCode = localStorage.getItem(SYNC_CODE_KEY);
+    let currentUser = null;
+    let currentDbRef = null;
+    let firebaseInitialized = false;
     
     // --- Utility: 데이터 병합 함수 (타임스탬프 기반) ---
     function mergeData(local, remote) {
@@ -46,8 +47,10 @@ document.addEventListener('DOMContentLoaded', () => {
         5: { in: "08:00", out: "13:00" }  // 금요일
     };
 
-    // --- Firebase Initialization (Using a dedicated public database for easy setup) ---
+    // --- Firebase Initialization (Auth + Authenticated User DB) ---
     const firebaseConfig = {
+        apiKey: "AIzaSyDBNK7dYYYTW4M_OSq4UtcskZG79zdSqg0",
+        authDomain: "realtime-database-1c2ae.firebaseapp.com",
         databaseURL: "https://realtime-database-1c2ae-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
 
@@ -66,60 +69,54 @@ document.addEventListener('DOMContentLoaded', () => {
                 break;
             case 'error':
                 syncStatusIndicator.style.background = '#ef4444'; // 빨간색: 오류
-                syncStatusIndicator.title = '연결 지연/오류 (네트워크 확인)';
+                syncStatusIndicator.title = '연결 지연/오류 (네트워크 또는 권한 확인)';
                 break;
             default:
                 syncStatusIndicator.style.background = '#94a3b8'; // 회색: 미설정
-                syncStatusIndicator.title = '동기화 미설정';
+                syncStatusIndicator.title = '로그인 필요';
         }
     }
 
-    function initFirebase() {
-        console.log('Firebase 연결 시도...');
-        if (!window.firebase) {
-            console.warn('Firebase SDK 기다리는 중...');
-            updateSyncStatus('connecting');
-            // SDK가 늦게 로드될 수도 있으므로 1초 후 재시도
-            setTimeout(initFirebase, 1000);
-            return;
+    function detachUserSync() {
+        if (currentDbRef) {
+            currentDbRef.off();
+            currentDbRef = null;
         }
-        
+        isSyncEnabled = false;
+    }
+
+    function attachUserSync(uid) {
+        detachUserSync();
+        isSyncEnabled = true;
         updateSyncStatus('connecting');
 
-        if (!firebase.apps.length) {
-            try {
-                firebase.initializeApp(firebaseConfig);
-            } catch (err) {
-                console.error('Firebase 초기화 오류:', err);
-                updateSyncStatus('error');
-                return;
-            }
-        }
-        isSyncEnabled = true;
-        
-        // 연결 상태 감시 (실시간 피드백)
-        let connectionTimeout = setTimeout(() => {
-            if (syncStatusIndicator.style.background.includes('rgb(245, 158, 11)')) { // Still yellow
-                console.warn('연결 지연 중... 테더링 네트워크 확인 필요');
-                updateSyncStatus('error');
-            }
-        }, 10000); // 10초 후에도 노란색이면 빨간색으로 변경
+        const dbRef = firebase.database().ref('users/' + uid);
+        currentDbRef = dbRef;
 
-        firebase.database().ref(".info/connected").on("value", (snap) => {
-            if (snap.val() === true) {
-                clearTimeout(connectionTimeout);
-                console.log('Firebase 서버와 실시간 통신 성공!');
-                updateSyncStatus('connected');
-            } else {
-                console.warn('Firebase 서버와 연결이 끊겼습니다.');
-                // 즉시 에러로 바꾸지 않고 노란색으로 대기
-                updateSyncStatus('connecting');
+        // 최초 1회: 원격과 로컬을 병합하고, 원격에 없는 로컬 데이터는 업로드 보장
+        dbRef.once('value').then(snap => {
+            const remoteData = snap.val();
+            if (remoteData) {
+                const merged = mergeData(data, remoteData);
+                const mergedStr = JSON.stringify(merged);
+                if (mergedStr !== JSON.stringify(data)) {
+                    data = merged;
+                    localStorage.setItem(STORAGE_KEY, mergedStr);
+                    render();
+                }
+                if (mergedStr !== JSON.stringify(remoteData)) {
+                    dbRef.set(data).catch(err => console.error('초기 병합 업로드 실패:', err));
+                }
+            } else if (Object.keys(data).length > 0) {
+                dbRef.set(data).catch(err => console.error('초기 데이터 업로드 실패:', err));
             }
+            updateSyncStatus('connected');
+        }).catch(err => {
+            console.error('Firebase 초기 읽기 오류:', err);
+            updateSyncStatus('error');
         });
 
-        const dbRef = firebase.database().ref('users/' + syncCode);
-        
-        // 원격 데이터 수신 로직 (tombstone 방식)
+        // 실시간 원격 데이터 수신 로직 (tombstone 방식)
         dbRef.on('value', (snapshot) => {
             const remoteData = snapshot.val();
             if (remoteData) {
@@ -131,15 +128,68 @@ document.addEventListener('DOMContentLoaded', () => {
                     render();
                 }
             }
+            updateSyncStatus('connected');
         }, (error) => {
             console.error('Firebase 읽기 권한 오류:', error);
             updateSyncStatus('error');
         });
+    }
 
-        // 초기 데이터 업로드 보장
-        dbRef.once('value').then(snap => {
-            if (!snap.exists() && Object.keys(data).length > 0) {
-                dbRef.set(data);
+    function updateAuthUI(user) {
+        if (!authLoggedOutBox || !authLoggedInBox) return;
+        if (user) {
+            authLoggedOutBox.style.display = 'none';
+            authLoggedInBox.style.display = 'block';
+            authUserEmailEl.textContent = `✅ 로그인됨: ${user.email}`;
+            authLoginBtn.style.display = 'none';
+            authLogoutBtn.style.display = 'inline-block';
+        } else {
+            authLoggedOutBox.style.display = 'block';
+            authLoggedInBox.style.display = 'none';
+            authLoginBtn.style.display = 'inline-block';
+            authLogoutBtn.style.display = 'none';
+        }
+    }
+
+    function initFirebase() {
+        if (firebaseInitialized) return;
+        console.log('Firebase 연결 시도...');
+        if (!window.firebase || !firebase.auth || !firebase.database) {
+            console.warn('Firebase SDK 기다리는 중...');
+            setTimeout(initFirebase, 500);
+            return;
+        }
+
+        if (!firebase.apps.length) {
+            try {
+                firebase.initializeApp(firebaseConfig);
+            } catch (err) {
+                console.error('Firebase 초기화 오류:', err);
+                updateSyncStatus('error');
+                return;
+            }
+        }
+        firebaseInitialized = true;
+
+        firebase.database().ref(".info/connected").on("value", (snap) => {
+            if (!currentUser) return;
+            if (snap.val() === true) {
+                updateSyncStatus('connected');
+            } else {
+                updateSyncStatus('connecting');
+            }
+        });
+
+        firebase.auth().onAuthStateChanged((user) => {
+            currentUser = user;
+            updateAuthUI(user);
+            if (user) {
+                console.log('인증됨:', user.email);
+                attachUserSync(user.uid);
+            } else {
+                console.log('미로그인 상태');
+                detachUserSync();
+                updateSyncStatus('default');
             }
         });
     }
@@ -164,12 +214,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const totalHoursEl = document.getElementById('total-hours');
     const diffHoursEl = document.getElementById('diff-hours');
 
-    // Sync UI Elements
+    // Sync & Auth UI Elements
     const syncSettingsBtn = document.getElementById('sync-settings-btn');
     const syncModal = document.getElementById('sync-modal');
-    const syncCodeInput = document.getElementById('sync-code-input');
-    const syncCodeGenBtn = document.getElementById('sync-code-gen');
-    const syncApplyBtn = document.getElementById('sync-apply-btn');
+    const authLoggedOutBox = document.getElementById('auth-logged-out-box');
+    const authLoggedInBox = document.getElementById('auth-logged-in-box');
+    const authEmailInput = document.getElementById('auth-email');
+    const authPasswordInput = document.getElementById('auth-password');
+    const authUserEmailEl = document.getElementById('auth-user-email');
+    const authLoginBtn = document.getElementById('auth-login-btn');
+    const authLogoutBtn = document.getElementById('auth-logout-btn');
     const syncModalClose = document.getElementById('sync-modal-close');
     
     // File Sync UI Elements
@@ -480,7 +534,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Sync Handlers
     syncSettingsBtn.onclick = () => {
-        syncCodeInput.value = syncCode || '';
+        updateAuthUI(currentUser);
         inputVacationBudget.value = data._config.vacationBudget || '';
         syncModal.style.display = 'flex';
     };
@@ -510,9 +564,9 @@ document.addEventListener('DOMContentLoaded', () => {
         syncModal.style.display = 'none';
         
         // 3. 백그라운드에서 클라우드 동기화 시도
-        if (isSyncEnabled && window.firebase && syncCode) {
+        if (isSyncEnabled && window.firebase && currentUser) {
             try {
-                const dbRef = firebase.database().ref('users/' + syncCode);
+                const dbRef = firebase.database().ref('users/' + currentUser.uid);
                 dbRef.set(data)
                     .then(() => console.log('연차 정보 클라우드 동기화 완료'))
                     .catch(err => console.error('연차 정보 동기화 실패:', err));
@@ -567,30 +621,42 @@ document.addEventListener('DOMContentLoaded', () => {
         vacationModal.style.display = 'none';
     };
 
-    syncCodeGenBtn.onclick = () => {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        let code = '';
-        for (let i = 0; i < 8; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
-        syncCodeInput.value = code;
-    };
-
-    syncApplyBtn.onclick = () => {
-        const code = syncCodeInput.value.trim().toUpperCase();
-        if (!code) {
-            alert("동기화 코드를 입력해주세요.");
+    authLoginBtn.onclick = async () => {
+        const email = authEmailInput.value.trim();
+        const password = authPasswordInput.value;
+        if (!email || !password) {
+            alert("이메일과 비밀번호를 모두 입력해주세요.");
             return;
         }
-        syncCode = code;
-        localStorage.setItem(SYNC_CODE_KEY, syncCode);
         initFirebase();
-        
-        if (window.firebase) {
-            firebase.database().ref('users/' + syncCode).set(data);
+        authLoginBtn.disabled = true;
+        authLoginBtn.textContent = "로그인 중...";
+        try {
+            await firebase.auth().signInWithEmailAndPassword(email, password);
+            authPasswordInput.value = '';
+            alert("로그인 성공! 이제 본인 계정으로 안전하게 실시간 동기화됩니다.");
+            if (syncModal) syncModal.style.display = 'none';
+        } catch (err) {
+            console.error('로그인 실패:', err);
+            let msg = "로그인에 실패했습니다. 이메일과 비밀번호를 확인해주세요.";
+            if (err.code === 'auth/invalid-email') msg = "올바른 이메일 형식이 아닙니다.";
+            else if (err.code === 'auth/operation-not-allowed') msg = "Firebase 콘솔에서 '이메일/비밀번호' 로그인이 활성화되지 않았습니다.";
+            else if (err.code === 'auth/too-many-requests') msg = "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요.";
+            alert(msg + `\n(${err.code || err.message})`);
+        } finally {
+            authLoginBtn.disabled = false;
+            authLoginBtn.textContent = "로그인";
         }
-        
-        alert("기기 동기화가 설정되었습니다! 이제 다른 기기에서도 이 코드를 사용하세요.");
-        if (syncModal) syncModal.style.display = 'none';
-        render();
+    };
+
+    authLogoutBtn.onclick = async () => {
+        if (!confirm("로그아웃하시겠습니까? (현재 기기에 저장된 데이터는 유지됩니다)")) return;
+        try {
+            await firebase.auth().signOut();
+            alert("로그아웃되었습니다.");
+        } catch (err) {
+            console.error('로그아웃 오류:', err);
+        }
     };
 
     modalCancelBtn.onclick = () => { editModal.style.display = 'none'; };
@@ -643,8 +709,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function saveData(targetDateStr = null) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
         
-        if (isSyncEnabled && window.firebase && syncCode) {
-            const dbRef = firebase.database().ref('users/' + syncCode);
+        if (isSyncEnabled && window.firebase && currentUser) {
+            const dbRef = firebase.database().ref('users/' + currentUser.uid);
             
             if (targetDateStr && data[targetDateStr] !== undefined) {
                 console.log(`${targetDateStr} 데이터 동기화 중...`);
@@ -730,10 +796,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     render();
 
-    // 초기 실행 시 동기화 코드 있으면 시작
-    if (syncCode) {
-        initFirebase();
-    }
+    // 초기 실행 시 Firebase Auth 초기화 및 기존 로그인 세션 자동 복원
+    initFirebase();
     
     // 2초 후 서버 데이터(data.json) 한번 체크
     setTimeout(checkServerData, 2000);

@@ -16,6 +16,7 @@
     
     <!-- Firebase SDK (Local) -->
     <script src="firebase-app-compat.js"></script>
+    <script src="firebase-auth-compat.js"></script>
     <script src="firebase-database-compat.js"></script>
     
     <script>
@@ -92,16 +93,21 @@
                 <h2>기기 간 동기화 설정</h2>
             </div>
             <div class="form-group">
-                <label>고유 동기화 코드</label>
-                <div style="display: flex; gap: 0.5rem;">
-                    <input type="text" id="sync-code-input" placeholder="여기에 코드를 입력하세요" style="flex: 1;">
-                    <button id="sync-code-gen" class="btn-secondary" style="flex: none; width: auto; padding: 0 1rem;">생성</button>
+                <label>클라우드 계정 동기화 (보안 적용)</label>
+                <div id="auth-logged-out-box">
+                    <input type="email" id="auth-email" placeholder="이메일 주소" autocomplete="username" style="width: 100%; margin-bottom: 0.5rem;">
+                    <input type="password" id="auth-password" placeholder="비밀번호" autocomplete="current-password" style="width: 100%; margin-bottom: 0.5rem;">
+                    <p style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.25rem;">PC와 휴대폰에서 같은 계정으로 로그인하면 안전하게 실시간 동기화됩니다.</p>
                 </div>
-                <p style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.5rem;">PC와 휴대폰에서 동일한 코드를 입력하면 실시간으로 연동됩니다.</p>
+                <div id="auth-logged-in-box" style="display: none;">
+                    <div id="auth-user-email" style="padding: 0.75rem; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 0.5rem; font-size: 0.85rem; color: #10b981; margin-bottom: 0.5rem;"></div>
+                    <p style="font-size: 0.7rem; color: var(--text-muted);">본인 계정 전용 경로로 실시간 동기화 중입니다.</p>
+                </div>
             </div>
             <div class="modal-actions">
                 <button class="btn-secondary" id="sync-modal-close">닫기</button>
-                <button class="btn-primary" id="sync-apply-btn">연결하기</button>
+                <button class="btn-primary" id="auth-login-btn">로그인</button>
+                <button class="btn-danger" id="auth-logout-btn" style="display: none;">로그아웃</button>
             </div>
             <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 0.5rem 0;">
             <div class="form-group">
