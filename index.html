@@ -3,22 +3,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Scheduler - Smart Calendar</title>
-    <link rel="stylesheet" href="style.css">
+    <meta name="color-scheme" content="light dark">
+    <title>Scheduler</title>
+    <script>
+        /* 화면 밝기: 밝게(기본) / 어둡게 / 자동. 첫 화면이 번쩍이지 않게 가장 먼저 정한다 (MyFit과 같은 방식) */
+        (function () {
+            var root = document.documentElement, pref = 'light';
+            try { var s = localStorage.getItem('scheduler_theme_pref'); if (s === 'dark' || s === 'auto' || s === 'light') pref = s; } catch (e) {}
+            var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            root.setAttribute('data-theme', dark ? 'dark' : 'light');
+            root.setAttribute('data-theme-pref', pref);
+        })();
+    </script>
+    <link rel="stylesheet" href="style.css?v=15">
     <link rel="manifest" href="manifest.json">
-    <style>
-        /* 폰트 로딩 지연 방지를 위해 시스템 폰트 우선 순위 적용 */
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important; }
-    </style>
-    <meta name="theme-color" content="#6366f1">
+    <meta name="theme-color" content="#0b8561">
     <link rel="apple-touch-icon" href="icon.png">
     <link rel="icon" href="icon.png">
-    
+
     <!-- Firebase SDK (Local) -->
     <script src="firebase-app-compat.js"></script>
     <script src="firebase-auth-compat.js"></script>
     <script src="firebase-database-compat.js"></script>
-    
+
     <script>
         // 긴급 진단 스크립트: 오류 발생 시 경고창 표시
         window.onerror = function(msg, url, line) {
@@ -29,131 +36,182 @@
     </script>
 </head>
 <body>
-    <div class="container animate-up">
-        <header>
-            <div class="header-left">
-                <h1>Scheduler</h1>
-                <div id="stat-month" style="color: var(--text-muted); font-weight: 600;">2026년 3월</div>
-            </div>
-            <div class="header-right">
-                <div id="sync-status-indicator" style="width: 8px; height: 8px; background: #94a3b8; border-radius: 50%; display: inline-block; margin-right: 5px;"></div>
-                <button id="sync-settings-btn" class="btn-icon">☁️</button>
-            </div>
-        </header>
-
-        <section class="dashboard">
-            <div class="card">
-                <h3>목표 근로시간</h3>
-                <div class="value" id="base-hours">160h</div>
-            </div>
-            <div class="card">
-                <h3>누적 근로시간</h3>
-                <div class="value" id="total-hours">0h</div>
-            </div>
-            <div class="card">
-                <h3>차이 (초과/부족)</h3>
-                <div class="value" id="diff-hours">0h</div>
-            </div>
-            <div class="card" style="background: linear-gradient(135deg, #ec4899, #f43f5e);">
-                <h3>이월/총 연차</h3>
-                <div class="value" id="vacation-total">0d</div>
-            </div>
-            <div class="card" style="background: linear-gradient(135deg, #10b981, #3b82f6); cursor: pointer;" id="btn-vacation-detail">
-                <h3>잔여 휴가</h3>
-                <div class="value" id="vacation-remaining">0d</div>
-                <div style="font-size: 0.7rem; opacity: 0.8; margin-top: 5px;">상세 보기 ></div>
-            </div>
-        </section>
-
-        <section class="calendar-container">
-            <div class="calendar-header">
-                <h2 id="calendar-title">2026년 3월</h2>
-                <div class="calendar-nav">
-                    <button class="nav-btn" id="prev-month">&lt;</button>
-                    <button class="nav-btn" id="next-month">&gt;</button>
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <div class="logo-icon">SC</div>
+                <div class="logo-text">
+                    <h1>Scheduler</h1>
+                    <p>근무시간 · 휴가</p>
                 </div>
             </div>
-            <div class="calendar-grid">
-                <div class="weekday">월</div>
-                <div class="weekday">화</div>
-                <div class="weekday">수</div>
-                <div class="weekday">목</div>
-                <div class="weekday">금</div>
+
+            <nav class="side-nav" aria-label="주 메뉴">
+                <button class="tab-button active" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+                    <span>달력</span>
+                </button>
+                <button class="side-action" type="button" onclick="document.getElementById('btn-vacation-detail').click()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                    <span>휴가 사용 내역</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <button class="side-action" id="sync-settings-btn" type="button" title="동기화·설정">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H7a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 11a4 4 0 0 1-1.5 8z"/></svg>
+                    <span class="sync-label">동기화·설정</span>
+                    <span id="sync-status-indicator" class="sync-dot" title="로그인 필요"></span>
+                </button>
+                <div class="theme-row">
+                    <span class="theme-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg><span>화면</span></span>
+                    <div class="theme-switch" id="themeSwitch" role="group" aria-label="화면 밝기">
+                        <button type="button" data-pref="light" aria-pressed="true" title="밝게" aria-label="밝게"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+                        <button type="button" data-pref="dark" aria-pressed="false" title="어둡게" aria-label="어둡게"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+                        <button type="button" data-pref="auto" aria-pressed="false" title="자동 (기기 설정을 따름)" aria-label="자동"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+                    </div>
+                </div>
             </div>
-            <div id="calendar-body" class="calendar-grid">
-                <!-- Day cells will be generated by app.js -->
+        </aside>
+
+        <main class="main-wrapper">
+            <div class="page-head">
+                <div>
+                    <h2 class="page-title" id="calendar-title">2026년 3월</h2>
+                    <p class="page-desc">평일 근무시간과 휴가를 기록합니다. 날짜를 누르면 입력할 수 있습니다.</p>
+                </div>
+                <div class="month-nav">
+                    <button class="btn btn-secondary btn-icon" id="prev-month" type="button" aria-label="이전 달">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <button class="btn btn-secondary btn-icon" id="next-month" type="button" aria-label="다음 달">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+                    </button>
+                </div>
             </div>
-        </section>
+
+            <section class="stat-grid">
+                <div class="stat-card">
+                    <div class="stat-label">목표 근로시간</div>
+                    <div class="stat-value" id="base-hours">160h</div>
+                    <div class="stat-desc">평일 × 8시간 (휴일 뺌)</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">누적 근로시간</div>
+                    <div class="stat-value" id="total-hours">0h</div>
+                    <div class="stat-desc">인정 시간 합계</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">차이</div>
+                    <div class="stat-value" id="diff-hours">0h</div>
+                    <div class="stat-desc">+ 초과 · − 부족</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">총 연차</div>
+                    <div class="stat-value" id="vacation-total">0d</div>
+                    <div class="stat-desc">이월분 포함</div>
+                </div>
+                <button class="stat-card stat-card-link" id="btn-vacation-detail" type="button">
+                    <div class="stat-label">잔여 휴가</div>
+                    <div class="stat-value stat-accent" id="vacation-remaining">0d</div>
+                    <div class="stat-desc">사용 내역 보기 ›</div>
+                </button>
+            </section>
+
+            <section class="card calendar-card">
+                <div class="calendar-grid weekday-row">
+                    <div class="weekday">월</div>
+                    <div class="weekday">화</div>
+                    <div class="weekday">수</div>
+                    <div class="weekday">목</div>
+                    <div class="weekday">금</div>
+                </div>
+                <div id="calendar-body" class="calendar-grid">
+                    <!-- Day cells will be generated by app.js -->
+                </div>
+                <div class="legend">
+                    <span><i class="legend-dot dot-type"></i>근태 종류</span>
+                    <span class="legend-work"><i class="legend-dot dot-work"></i>시무~종무</span>
+                    <span><i class="legend-dot dot-holiday"></i>공휴일</span>
+                </div>
+            </section>
+        </main>
     </div>
 
-    <!-- 상세 설정 및 동기화 모달 (구름 아이콘 클릭 시) -->
+    <!-- 동기화·설정 창 -->
     <div id="sync-modal" class="modal-overlay">
-        <div class="modal animate-up">
-            <div class="modal-header">
-                <h2>기기 간 동기화 설정</h2>
+        <div class="modal">
+            <div class="modal-head">
+                <h3>동기화·설정</h3>
             </div>
-            <div class="form-group">
-                <label>클라우드 계정 동기화 (보안 적용)</label>
+
+            <div class="modal-section">
+                <div class="section-title">클라우드 계정 동기화</div>
                 <div id="auth-logged-out-box">
-                    <input type="email" id="auth-email" placeholder="이메일 주소" autocomplete="username" style="width: 100%; margin-bottom: 0.5rem;">
-                    <input type="password" id="auth-password" placeholder="비밀번호" autocomplete="current-password" style="width: 100%; margin-bottom: 0.5rem;">
-                    <p style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.25rem;">PC와 휴대폰에서 같은 계정으로 로그인하면 안전하게 실시간 동기화됩니다.</p>
+                    <input class="form-input mb-1" type="email" id="auth-email" placeholder="이메일 주소" autocomplete="username">
+                    <input class="form-input" type="password" id="auth-password" placeholder="비밀번호" autocomplete="current-password">
+                    <p class="help-text">PC와 휴대폰에서 같은 계정으로 로그인하면 실시간으로 맞춰집니다.</p>
                 </div>
                 <div id="auth-logged-in-box" style="display: none;">
-                    <div id="auth-user-email" style="padding: 0.75rem; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 0.5rem; font-size: 0.85rem; color: #10b981; margin-bottom: 0.5rem;"></div>
-                    <p style="font-size: 0.7rem; color: var(--text-muted);">본인 계정 전용 경로로 실시간 동기화 중입니다.</p>
+                    <div id="auth-user-email" class="form-msg success"></div>
+                    <p class="help-text">본인 계정 전용 경로로 실시간 동기화 중입니다.</p>
+                </div>
+                <div class="modal-actions">
+                    <button class="btn btn-primary" id="auth-login-btn" type="button">로그인</button>
+                    <button class="btn btn-danger" id="auth-logout-btn" type="button" style="display: none;">로그아웃</button>
                 </div>
             </div>
-            <div class="modal-actions">
-                <button class="btn-secondary" id="sync-modal-close">닫기</button>
-                <button class="btn-primary" id="auth-login-btn">로그인</button>
-                <button class="btn-danger" id="auth-logout-btn" style="display: none;">로그아웃</button>
+
+            <div class="modal-section">
+                <div class="section-title">연간 휴가 (이월분 포함)</div>
+                <div class="input-row">
+                    <input class="form-input" type="number" id="input-vacation-budget" placeholder="예: 15" step="0.5">
+                    <span class="unit">일</span>
+                    <button id="btn-vacation-save" class="btn btn-secondary" type="button">설정</button>
+                </div>
+                <p class="help-text">총 연차를 넣으면 잔여 휴가가 자동으로 계산됩니다.</p>
             </div>
-            <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 0.5rem 0;">
-            <div class="form-group">
-                <label>파일 백업 및 GitHub 연동</label>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
-                    <button id="btn-export" class="btn-secondary" style="font-size: 0.8rem;">📥 데이터 내보내기</button>
-                    <button id="btn-import-trigger" class="btn-secondary" style="font-size: 0.8rem;">📤 파일 불러오기</button>
+
+            <div class="modal-section">
+                <div class="section-title">파일 백업</div>
+                <div class="grid-2">
+                    <button id="btn-export" class="btn btn-secondary" type="button">데이터 내보내기</button>
+                    <button id="btn-import-trigger" class="btn btn-secondary" type="button">파일 불러오기</button>
                 </div>
                 <input type="file" id="input-file-import" accept=".json" style="display: none;">
-                <p style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.5rem;">내보낸 파일을 <b>data.json</b>으로 저장해 GitHub에 올리면 모바일과 수동 동기화가 가능합니다.</p>
+                <p class="help-text">내보낸 파일을 <b>data.json</b>으로 저장해 GitHub에 올리면 휴대폰과 수동으로 맞출 수 있습니다.</p>
             </div>
-            <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 0.5rem 0;">
-            <div class="form-group">
-                <label>연간 휴가 관리 (이월분 포함)</label>
-                <div style="display: flex; gap: 0.5rem; align-items: center;">
-                    <input type="number" id="input-vacation-budget" placeholder="예: 15" step="0.5" style="flex: 1;">
-                    <span style="color: var(--text-muted); font-size: 0.9rem;">일</span>
-                    <button id="btn-vacation-save" class="btn-primary" style="flex: none; width: auto; padding: 0 1rem;">설정</button>
-                </div>
-                <p style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.5rem;">총 연차(이월 휴가 포함)를 입력하면 잔여 휴가가 자동 계산됩니다.</p>
+
+            <div class="modal-actions">
+                <button class="btn btn-secondary" id="sync-modal-close" type="button">닫기</button>
             </div>
         </div>
     </div>
 
-    <!-- 휴가 상세 내역 모달 -->
+    <!-- 휴가 사용 내역 창 -->
     <div id="vacation-modal" class="modal-overlay">
         <div class="modal">
-            <div class="modal-header">
+            <div class="modal-head">
                 <h3 id="vacation-modal-title">휴가 사용 내역</h3>
             </div>
-            <div id="vacation-list" style="max-height: 300px; overflow-y: auto; background: rgba(0,0,0,0.2); border-radius: 0.8rem; padding: 1.25rem; font-size: 0.95rem; line-height: 1.8; color: #f8fafc; margin-bottom: 1rem;">
+            <div id="vacation-list" class="vac-list">
                 <!-- 내역 동적 추가 -->
             </div>
             <div class="modal-actions">
-                <button class="btn-secondary" id="vacation-modal-close" style="grid-column: span 3; padding: 1rem;">닫기</button>
+                <button class="btn btn-secondary" id="vacation-modal-close" type="button">닫기</button>
             </div>
         </div>
     </div>
 
-    <!-- Edit Modal -->
+    <!-- 날짜 입력 창 -->
     <div id="edit-modal" class="modal-overlay">
-        <div class="modal animate-up">
-            <h2 id="modal-date">2026-03-13</h2>
+        <div class="modal">
+            <div class="modal-head">
+                <h3 id="modal-date">2026-03-13</h3>
+            </div>
             <div class="form-group">
-                <label>근태 종류</label>
-                <select id="input-type" style="width: 100%; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--border-color); color: white; padding: 0.75rem; border-radius: 0.5rem;">
+                <label class="form-label" for="input-type">근태 종류</label>
+                <select id="input-type" class="form-input">
                     <option value="">정상근무</option>
                     <option value="출장">출장</option>
                     <option value="휴가">휴가</option>
@@ -165,27 +223,29 @@
                     <option value="최소근로">최소근로</option>
                 </select>
             </div>
-            <div class="form-group">
-                <label>시무 기록 (예: 09:00)</label>
-                <input type="text" id="input-clock-in" placeholder="HH:mm" maxlength="5">
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="input-clock-in">시무 (예: 09:00)</label>
+                    <input class="form-input" type="text" id="input-clock-in" placeholder="HH:mm" maxlength="5">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-clock-out">종무 (예: 22:00)</label>
+                    <input class="form-input" type="text" id="input-clock-out" placeholder="HH:mm" maxlength="5">
+                </div>
             </div>
             <div class="form-group">
-                <label>종무 기록 (예: 22:00)</label>
-                <input type="text" id="input-clock-out" placeholder="HH:mm" maxlength="5">
+                <label class="form-label" for="input-note">계획·메모</label>
+                <input class="form-input" type="text" id="input-note" placeholder="예: 오전 휴가, 재택근무 등">
             </div>
-            <div class="form-group">
-                <label>계획/메모</label>
-                <input type="text" id="input-note" placeholder="예: 오전 휴가, 재택근무 등">
-            </div>
-            <div class="modal-actions" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
-                <button class="btn-danger" id="modal-delete">삭제</button>
-                <button class="btn-secondary" id="modal-cancel">취소</button>
-                <button class="btn-primary" id="modal-save">저장</button>
+            <div class="modal-actions">
+                <button class="btn btn-danger mr-auto" id="modal-delete" type="button">삭제</button>
+                <button class="btn btn-secondary" id="modal-cancel" type="button">취소</button>
+                <button class="btn btn-primary" id="modal-save" type="button">저장</button>
             </div>
         </div>
     </div>
 
     <script src="holidays.js"></script>
-    <script src="app.js?v=13"></script>
+    <script src="app.js?v=14"></script>
 </body>
 </html>

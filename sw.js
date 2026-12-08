@@ -1,16 +1,15 @@
-const CACHE_NAME = 'scheduler-v13'; // 버전을 올려 강제 갱신
+const CACHE_NAME = 'scheduler-v15'; // 버전을 올려 강제 갱신
 const ASSETS = [
     './',
     './index.html',
-    './style.css',
-    './app.js?v=13',
+    './style.css?v=15',
+    './app.js?v=14',
     './holidays.js',
     './firebase-app-compat.js',
     './firebase-auth-compat.js',
     './firebase-database-compat.js',
     './manifest.json',
-    './icon.png',
-    'https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap'
+    './icon.png'
 ];
 
 // 설치 시 캐시 저장

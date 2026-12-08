@@ -142,11 +142,11 @@ document.addEventListener('DOMContentLoaded', () => {
             authLoggedInBox.style.display = 'block';
             authUserEmailEl.textContent = `✅ 로그인됨: ${user.email}`;
             authLoginBtn.style.display = 'none';
-            authLogoutBtn.style.display = 'inline-block';
+            authLogoutBtn.style.display = 'inline-flex';
         } else {
             authLoggedOutBox.style.display = 'block';
             authLoggedInBox.style.display = 'none';
-            authLoginBtn.style.display = 'inline-block';
+            authLoginBtn.style.display = 'inline-flex';
             authLogoutBtn.style.display = 'none';
         }
     }
@@ -266,6 +266,33 @@ document.addEventListener('DOMContentLoaded', () => {
         return "INVALID";
     }
 
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    const WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+    // --- 화면 밝기 (MyFit과 같은 방식: 밝게 / 어둡게 / 자동) ---
+    const THEME_KEY = 'scheduler_theme_pref';
+    function applyTheme(pref) {
+        const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme-pref', pref);
+        document.querySelectorAll('#themeSwitch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pref === pref)));
+    }
+    (function initTheme() {
+        applyTheme(document.documentElement.getAttribute('data-theme-pref') || 'light');
+        document.querySelectorAll('#themeSwitch button').forEach(b => b.addEventListener('click', () => {
+            try { localStorage.setItem(THEME_KEY, b.dataset.pref); } catch (e) {}
+            applyTheme(b.dataset.pref);
+        }));
+        if (window.matchMedia) {
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+                if (document.documentElement.getAttribute('data-theme-pref') === 'auto') applyTheme('auto');
+            });
+        }
+    })();
+
     function formatTimeForUI(isoTime) {
         if (!isoTime || isoTime === "INVALID") return '';
         return isoTime.substring(0, 5);
@@ -365,7 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const diffM = Math.floor((Math.abs(diffS) % 3600) / 60);
         
         diffHoursEl.innerText = (diffS >= 0 ? '+' : '-') + `${diffH}h ${diffM}m`;
-        diffHoursEl.style.color = diffS >= 0 ? '#10b981' : '#ef4444';
+        diffHoursEl.style.color = diffS >= 0 ? 'var(--success-text)' : 'var(--danger-text)';
 
         // 4. Calculate Vacation Stats
         calculateVacationStats();
@@ -484,19 +511,20 @@ document.addEventListener('DOMContentLoaded', () => {
             const entry = data[dateStr];
 
             const ackTime = calculateAcknowledgedTime(dateStr, entry);
-            
+            dayDiv.classList.add('has-entry');
+
             if (entry.type) {
-                dayDiv.innerHTML += `<div class="entry-badge badge-plan">🏷️ ${entry.type}</div>`;
+                dayDiv.innerHTML += `<div class="entry-badge badge-type">${escapeHtml(entry.type)}</div>`;
             }
             if (entry.clockIn && entry.clockIn !== "INVALID") {
-                dayDiv.innerHTML += `<div class="entry-badge badge-work">🕒 ${formatTimeForUI(entry.clockIn)}~${formatTimeForUI(entry.clockOut)}</div>`;
+                dayDiv.innerHTML += `<div class="entry-badge badge-work">${formatTimeForUI(entry.clockIn)}~${formatTimeForUI(entry.clockOut)}</div>`;
             } else if (entry.note) {
-                 dayDiv.innerHTML += `<div class="entry-badge badge-plan">📝 ${entry.note.substring(0, 10)}...</div>`;
+                 dayDiv.innerHTML += `<div class="entry-badge badge-note" title="${escapeHtml(entry.note)}">${escapeHtml(entry.note)}</div>`;
             }
             if (ackTime > 0) {
                 const h = Math.floor(ackTime / 3600);
                 const m = Math.floor((ackTime % 3600) / 60);
-                dayDiv.innerHTML += `<div style="font-size:0.6rem; color:#94a3b8; margin-top:auto">인정: ${h}h ${m}m</div>`;
+                dayDiv.innerHTML += `<div class="ack-time"><span class="ack-label">인정 </span><b>${h}h ${m}m</b></div>`;
             }
         }
 
@@ -506,13 +534,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function openModal(dateStr) {
         selectedDateStr = dateStr;
-        modalDateTitle.innerText = dateStr;
         const entry = data[dateStr] || {};
-        
+
         // 날짜 객체 생성 (timezone 문제 방지를 위해 분리 파싱)
         const [y, m, d] = dateStr.split('-').map(Number);
         const dateObj = new Date(y, m - 1, d);
         const dayOfWeek = dateObj.getDay();
+        modalDateTitle.innerText = `${y}년 ${m}월 ${d}일 (${WEEKDAY_KO[dayOfWeek]})`;
         const year = dateObj.getFullYear();
         const isHoliday = holidays[year] && holidays[year][dateStr];
 
@@ -598,19 +626,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 const entry = data[dateStr];
                 const type = entry.type || '';
                 if (type === '휴가') {
-                    details.push(`📅 ${dateStr}: <b style="color:#f43f5e">1.0일</b> (${type})`);
+                    details.push(`<div class="vac-row"><span class="vac-date">${dateStr}</span><span class="vac-type">${escapeHtml(type)}</span><span class="vac-days vac-full">1.0일</span></div>`);
                     usedCount += 1;
                 } else if (type === '반차' || type.includes('반차') || type === '휴가(4h)') {
-                    details.push(`📅 ${dateStr}: <b style="color:#0ea5e9">0.5일</b> (${type})`);
+                    details.push(`<div class="vac-row"><span class="vac-date">${dateStr}</span><span class="vac-type">${escapeHtml(type)}</span><span class="vac-days vac-half">0.5일</span></div>`);
                     usedCount += 0.5;
                 }
             }
         });
-        
+
         if (details.length === 0) {
-            html = '<div style="text-align:center; opacity:0.5; padding:2rem;">기록된 휴가 내역이 없습니다.</div>';
+            html = '<div class="vac-empty">기록된 휴가 내역이 없습니다.</div>';
         } else {
-            html = details.join('<br>') + `<hr style="margin:1rem 0; border:0; border-top:1px solid rgba(255,255,255,0.1);"><b>합계: ${usedCount}일</b>`;
+            html = details.join('') + `<div class="vac-row vac-total"><span>합계</span><span class="vac-days">${usedCount}일</span></div>`;
         }
         
         vacationList.innerHTML = html;
