@@ -435,7 +435,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 칸을 고치는 중이면 다시 그리기를 미룬다(휴대폰에서 고친 값이 실시간으로 들어와도 입력 중인 칸이 사라지지 않게)
     function render() {
-        if (editDate) { pendingRender = true; return; }
+        if (editDate || calendarFocused()) {
+            pendingRender = true;
+            try { calculateStats(); } catch (e) { console.error('통계 계산 오류:', e); }
+            return;
+        }
         renderNow();
     }
     function renderNow() {
@@ -507,6 +511,8 @@ document.addEventListener('DOMContentLoaded', () => {
             dayDiv.classList.add('holiday-text');
             dayDiv.innerHTML += `<div class="holiday-name">${dayHolidays[dateStr]}</div>`;
         }
+
+        if (isLive()) { fillLiveCell(dayDiv, dateStr); return dayDiv; }
 
         if (editDate === dateStr) {
             if (!isNarrow()) { fillEditCell(dayDiv, dateStr); return dayDiv; }
@@ -597,6 +603,104 @@ document.addEventListener('DOMContentLoaded', () => {
             saveData(ds);
         };
     }
+    // --- 넓은 화면: 모든 칸에 입력칸이 늘 보임 (2026-12-09, 사용자: "눌러야 보이는데 그냥 직접 입력이 가능하도록") ---
+    // 고친 뒤 그 칸 밖으로 나가면 저장, Enter는 바로 저장(비어 있는 평일은 회색으로 보이는 기본 시각으로),
+    // Esc는 되돌리기. 모두 비우면 지운 것으로 본다. 좁은 화면(760px 이하)은 칸이 좁아 예전처럼 눌러서 연다.
+    const isLive = () => !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+    const calendarFocused = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input, select') && calendarBody.contains(a)); };
+    function defaultHoursFor(dateStr) {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        if (holidays[y] && holidays[y][dateStr]) return null;
+        return DEFAULT_HOURS[new Date(y, m - 1, d).getDay()] || null;
+    }
+    function fillLiveCell(dayDiv, dateStr) {
+        const entry = (data[dateStr] && !data[dateStr]._deleted) ? data[dateStr] : null;
+        const v = { type: (entry && entry.type) || '', ci: entry ? formatTimeForUI(entry.clockIn) : '', co: entry ? formatTimeForUI(entry.clockOut) : '', note: (entry && entry.note) || '' };
+        const def = defaultHoursFor(dateStr);
+        dayDiv.classList.add('live');
+        if (entry) dayDiv.classList.add('has-entry');
+        dayDiv.dataset.date = dateStr;
+        dayDiv._init = v;
+        const opts = TYPE_OPTIONS.some(([val]) => val === v.type) ? TYPE_OPTIONS : [...TYPE_OPTIONS, [v.type, v.type]];
+        const box = document.createElement('div');
+        box.className = 'ed-box';
+        box.innerHTML = `
+            <select class="ed-type${v.type ? ' filled' : ''}" aria-label="${dateStr} 근태 종류">${opts.map(([val, t]) => `<option value="${escapeHtml(val)}" ${val === v.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
+            <div class="ed-times"><input class="ed-in${v.ci ? ' filled' : ''}" value="${escapeHtml(v.ci)}" placeholder="${def ? def.in : '시무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 시무"><span>~</span><input class="ed-out${v.co ? ' filled' : ''}" value="${escapeHtml(v.co)}" placeholder="${def ? def.out : '종무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 종무"></div>
+            <input class="ed-note${v.note ? ' filled' : ''}" value="${escapeHtml(v.note)}" placeholder="메모" maxlength="100" aria-label="${dateStr} 메모" title="${escapeHtml(v.note)}">
+            <div class="ed-msg"></div>`;
+        dayDiv.appendChild(box);
+        const ack = entry ? calculateAcknowledgedTime(dateStr, entry) : 0;
+        if (ack > 0) dayDiv.insertAdjacentHTML('beforeend', `<div class="ack-time"><span class="ack-label">인정 </span><b>${Math.floor(ack / 3600)}h ${Math.floor((ack % 3600) / 60)}m</b></div>`);
+    }
+    function liveDate(ds) { const [y, m, d] = ds.split('-').map(Number); return new Date(y, m - 1, d); }
+    function commitLive(cell, force) {
+        if (!cell.isConnected || cell._done) return;
+        const ds = cell.dataset.date, init = cell._init;
+        const t = cell.querySelector('.ed-type').value, note = cell.querySelector('.ed-note').value.trim();
+        let ciRaw = cell.querySelector('.ed-in').value.trim(), coRaw = cell.querySelector('.ed-out').value.trim();
+        const dirty = t !== init.type || ciRaw !== init.ci || coRaw !== init.co || note !== init.note.trim();
+        if (!dirty && !force) return;
+        // 시각을 한쪽만 적었으면 다른 쪽은 회색으로 보이던 기본 시각으로, Enter로 빈 평일을 저장하면 둘 다 기본 시각으로
+        const def = t ? null : defaultHoursFor(ds);
+        if (def) {
+            if (ciRaw && !coRaw) coRaw = def.out;
+            else if (coRaw && !ciRaw) ciRaw = def.in;
+            else if (force && !ciRaw && !coRaw && !note) { ciRaw = def.in; coRaw = def.out; }
+        }
+        const ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
+        const msg = cell.querySelector('.ed-msg');
+        if ((ciRaw && ci === 'INVALID') || (coRaw && co === 'INVALID')) {
+            msg.textContent = '시각은 0900 또는 09:00처럼';
+            ((ciRaw && ci === 'INVALID') ? cell.querySelector('.ed-in') : cell.querySelector('.ed-out')).classList.add('bad');
+            return;
+        }
+        cell._done = true;
+        if (!t && !ci && !co && !note) {   // 모두 비우면 지운 것으로
+            if (data[ds] && !data[ds]._deleted) data[ds] = { _deleted: true, updatedAt: Date.now() };
+            else { refreshLive(cell); return; }
+        } else {
+            if (!data[ds] || data[ds]._deleted) data[ds] = {};
+            delete data[ds].ackSeconds;   // 여기서 직접 고치면 보내온 인정 시간을 버리고 다시 계산한다
+            Object.assign(data[ds], { type: t, clockIn: ci, clockOut: co, note, updatedAt: Date.now() });
+        }
+        saveData(ds);   // 다른 칸에 입력 중이면 전체 다시 그리기는 미뤄진다
+        refreshLive(cell);
+    }
+    // 저장한 칸만 새로 그린다. 그 칸 안에 커서가 있으면(Enter) 커서를 빼고 전체를 다시 그린다.
+    function refreshLive(cell) {
+        if (!cell.isConnected) return;
+        if (cell.contains(document.activeElement)) { document.activeElement.blur(); }
+        if (!calendarFocused()) { renderNow(); return; }
+        cell.replaceWith(createDayCell(liveDate(cell.dataset.date), false));
+    }
+    calendarBody.addEventListener('focusout', (e) => {
+        const cell = e.target.closest('.day-cell.live');
+        if (!cell) return;
+        setTimeout(() => {
+            if (!cell.contains(document.activeElement)) commitLive(cell, false);
+            if (pendingRender && !editDate && !calendarFocused()) renderNow();
+        }, 0);
+    });
+    calendarBody.addEventListener('keydown', (e) => {
+        const cell = e.target.closest('.day-cell.live');
+        if (!cell || e.isComposing) return;
+        if (e.key === 'Enter') { e.preventDefault(); commitLive(cell, true); }
+        else if (e.key === 'Escape') {   // 되돌리기
+            e.preventDefault();
+            cell._done = true;
+            refreshLive(cell);
+        }
+    });
+    calendarBody.addEventListener('input', (e) => {
+        const cell = e.target.closest('.day-cell.live');
+        if (!cell) return;
+        e.target.classList.remove('bad');
+        e.target.classList.toggle('filled', !!e.target.value);
+        cell.querySelector('.ed-msg').textContent = '';
+    });
+    if (window.matchMedia) window.matchMedia('(max-width: 760px)').addEventListener('change', () => { editDate = null; editInit = null; renderNow(); });
+
     function startEdit(dateStr) {
         if (editDate === dateStr) return;
         if (editDate) finishEdit(false);

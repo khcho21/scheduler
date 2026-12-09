@@ -372,6 +372,28 @@ select.form-input { appearance: auto; }
 .ed-actions .ed-cancel { margin-left: auto; }
 .ed-msg { font-size: 0.72rem; color: var(--danger-text); }
 .ed-msg:empty { display: none; }
+/* 2026-12-09 넓은 화면: 모든 칸에 입력칸이 늘 보임. 값이 있는 칸은 예전 표시처럼 색을 입힌다 */
+.day-cell.live { cursor: default; min-height: 0; }
+.day-cell.live:hover { border-color: var(--border-color); }
+.day-cell.live.today:hover { border-color: var(--accent); }
+.day-cell.live:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.live .ed-box { gap: 0.25rem; }
+.live .ed-box select, .live .ed-box input {
+  border-color: transparent; background: var(--bg-sunken); color: var(--text-muted);
+  font-weight: 600; padding: 0.22rem 0.4rem; cursor: text;
+}
+.live .ed-box select { cursor: pointer; }
+.live .ed-box input::placeholder { color: var(--text-muted); opacity: 0.55; font-weight: 500; }
+.live .ed-box .filled { color: var(--text-primary); }
+.live .ed-box select.filled { background: var(--warning-soft); color: var(--warning-text); font-weight: 700; }
+.live .ed-times input.filled { background: var(--accent-soft); color: var(--accent-text); font-weight: 700; }
+.live .ed-box input.ed-note.filled { background: var(--bg-muted); color: var(--text-secondary); }
+.live .ed-box select:hover, .live .ed-box input:hover { border-color: var(--border-strong); }
+.live .ed-box select:focus, .live .ed-box input:focus { background: var(--bg-input); color: var(--text-primary); }
+.live .ed-box input.bad { border-color: var(--danger); }
+.live .ed-msg { font-size: 0.7rem; }
+.live .ack-time { margin-top: 0.1rem; }
+
 @media (max-width: 560px) {
   .day-cell.ed-row { grid-column: 1 / -1; padding: 0.6rem; }   /* 휴대폰: 고치는 칸은 그 주 아래 한 줄 전체로 */
   .day-cell.edit-src { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
