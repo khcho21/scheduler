@@ -432,3 +432,9 @@ select.form-input { appearance: auto; }
   .ed-box select, .ed-box input { font-size: 16px; padding: 0.45rem 0.55rem; }   /* 16px 아래면 아이폰이 화면을 확대함 */
   .ed-actions button { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
 }
+
+/* 폰 가로(예: 갤럭시 S26 가로 폭 780px)는 칸이 135px쯤이라 시각 입력칸이 51px — 좌우 여백이 크면 "08:54"가 잘린다(2026-12-09 계산) */
+@media (min-width: 761px) and (max-width: 900px) {
+  .live .ed-times { gap: 0.1rem; }
+  .live .ed-times input { padding-left: 0.15rem; padding-right: 0.15rem; }
+}
