@@ -38,13 +38,28 @@ document.addEventListener('DOMContentLoaded', () => {
         return merged;
     }
 
-    // --- Default Hours Settings ---
-    const DEFAULT_HOURS = {
-        1: { in: "11:00", out: "22:00" }, // 월요일
-        2: { in: "09:00", out: "22:00" }, // 화요일
-        3: { in: "09:00", out: "22:00" }, // 수요일
-        4: { in: "09:00", out: "22:00" }, // 목요일
-        5: { in: "08:00", out: "13:00" }  // 금요일
+    // --- 근무시간 기본값 (2026-12-09 사용자): 기록이 없는 평일에 회색으로 보이는 시무·종무 ---
+    // 처음 값은 FutureLink 엑셀(근무시간 시트)의 시무·종무 수식과 같다:
+    //  시무: 월 11:00 · 화~목 09:00 · 금 08:00. 전날(근무일)이 출장·휴가·휴가(4h)·공가·병가·봉사·최소근로·휴일이면 11:00(월요일은 그대로 11:00)
+    //  종무: 22:00. 금요일은 시무+4:00. 다음 날(근무일)이 출장·휴가·휴가(4h)·공가·병가·최소근로·휴일이면 시무+4:00(봉사는 아님)
+    // 종무 쪽은 '+4:00'이면 시무로부터 4시간 뒤, '16:00'이면 그 시각이다. 설정은 data._config.work에 저장한다(Firebase로 같이 맞춰짐).
+    // 값이 비어 있는 것은 '-'로 저장한다(비어 있는 글자가 서버에서 사라져 처음 값이 되살아나는 일을 막으려고).
+    // --- 쉬는 날(회사 휴일) 설정 (2026-12-09 사용자): 공휴일 달력에 없는 날. 처음 값은 근로자의 날(매년 5/1)과 연구원 창립기념일(매년 11월 넷째 주 월요일) ---
+    // 공휴일처럼 취급한다: 칸이 빨간 바탕, 기록이 없으면 근태 '휴일'+이름, 목표 근로시간에서 빠짐, 기본 시각 없음.
+    // 규칙 목록은 data._config.customHolidaysJson(글자)에 저장한다. 목록이 비어 있어도 서버에서 사라지지 않게 글자로 둔다.
+    const CH_DEFAULT = [
+        { name: '근로자의 날', kind: 'date', m: 5, d: 1 },
+        { name: '연구원 창립기념일', kind: 'nth', m: 11, n: 4, w: 1 }
+    ];
+    const WORK_WEEK_KEYS = { 1: 'mon', 2: 'tue', 3: 'wed', 4: 'thu', 5: 'fri' };
+    const WORK_TYPES = ['출장', '휴가', '휴가(4h)', '공가', '병가', '봉사', '최소근로', '휴일', '제외'];
+    const WORK_DEFAULT = {
+        week: { mon: { in: '11:00', out: '22:00' }, tue: { in: '09:00', out: '22:00' }, wed: { in: '09:00', out: '22:00' }, thu: { in: '09:00', out: '22:00' }, fri: { in: '08:00', out: '+4:00' } },
+        rules: {
+            '출장': { nextIn: '11:00', prevOut: '+4:00' }, '휴가': { nextIn: '11:00', prevOut: '+4:00' }, '휴가(4h)': { nextIn: '11:00', prevOut: '+4:00' },
+            '공가': { nextIn: '11:00', prevOut: '+4:00' }, '병가': { nextIn: '11:00', prevOut: '+4:00' }, '봉사': { nextIn: '11:00', prevOut: '-' },
+            '최소근로': { nextIn: '11:00', prevOut: '+4:00' }, '휴일': { nextIn: '11:00', prevOut: '+4:00' }, '제외': { nextIn: '-', prevOut: '-' }
+        }
     };
 
     // --- Firebase Initialization (Auth + Authenticated User DB) ---
@@ -354,7 +369,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 targetWeekdays++;
                 
                 const isManualHoliday = data[dateStr] && (data[dateStr].type === '휴일' || data[dateStr].type === '제외');
-                const isAutoHoliday = holidays[year] && holidays[year][dateStr];
+                const isAutoHoliday = holidayName(dateStr);   // 공휴일 달력 + 설정의 쉬는 날(근로자의 날, 창립기념일 등)
 
                 if (isManualHoliday || isAutoHoliday) {
                     holidayInWeekdays++;
@@ -546,7 +561,7 @@ document.addEventListener('DOMContentLoaded', () => {
             dayDiv.classList.add('has-entry');
 
             if (entry.type) {
-                dayDiv.innerHTML += `<div class="entry-badge badge-type">${escapeHtml(entry.type)}</div>`;
+                dayDiv.innerHTML += `<div class="entry-badge badge-type${entry.type === '휴일' ? ' badge-hol' : ''}">${escapeHtml(entry.type)}</div>`;
             }
             if (entry.clockIn && entry.clockIn !== "INVALID" && !isNoTime(entry.type || '')) {
                 dayDiv.innerHTML += `<div class="entry-badge badge-work">${formatTimeForUI(entry.clockIn)}~${formatTimeForUI(entry.clockOut)}</div>`;
@@ -560,7 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 dayDiv.innerHTML += `<div class="ack-time"><span class="ack-label">인정 </span><b>${h}h ${m}m</b></div>`;
             }
         } else if (holName) {   // 기록 없는 공휴일(눌러서 여는 좁은 화면)
-            dayDiv.innerHTML += `<div class="entry-badge badge-type">휴일</div><div class="entry-badge badge-note" title="${escapeHtml(holName)}">${escapeHtml(holName)}</div>`;
+            dayDiv.innerHTML += `<div class="entry-badge badge-type badge-hol">휴일</div><div class="entry-badge badge-note" title="${escapeHtml(holName)}">${escapeHtml(holName)}</div>`;
         }
 
         dayDiv.onclick = () => startEdit(dateStr);
@@ -583,21 +598,73 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // 근태 목록은 FutureLink 엑셀(근무시간 시트)의 목록과 같게: 반차는 엑셀처럼 '휴가(4h)', '제외'도 있음 (2026-12-09)
     const TYPE_OPTIONS = [['', '정상근무'], ['출장', '출장'], ['휴가', '휴가'], ['휴가(4h)', '휴가(4h) 반차'], ['공가', '공가'], ['병가', '병가'], ['봉사', '봉사(4.5h)'], ['휴일', '휴일'], ['최소근로', '최소근로'], ['제외', '제외']];
+    // 최소근로는 한 달에 최대 N번(설정, 기본 2)만 쓸 수 있다. 그 달에 이미 N번 있으면 다른 날에는 고를 수 없다(2026-12-09 사용자)
+    function minWorkLimit() {
+        const v = Number((data._config || {}).minWorkLimit);
+        return (Number.isInteger(v) && v >= 0) ? v : 2;
+    }
+    function minWorkUsed(dateStr) {   // 그 달의 최소근로 횟수. 지금 보는 날 자신은 뺀다
+        const ym = dateStr.slice(0, 7);
+        let n = 0;
+        Object.keys(data).forEach(k => {
+            if (k !== dateStr && k.slice(0, 7) === ym && /^\d{4}-\d{2}-\d{2}$/.test(k) && data[k] && !data[k]._deleted && data[k].type === '최소근로') n++;
+        });
+        return n;
+    }
+    function minWorkLocked(dateStr, cur) { return cur !== '최소근로' && minWorkUsed(dateStr) >= minWorkLimit(); }
+    function typeOptionsHtml(dateStr, cur) {   // 근태 드롭다운 항목. 한도를 다 쓴 달이면 최소근로를 고를 수 없게 막는다
+        const lock = minWorkLocked(dateStr, cur);
+        const base = TYPE_OPTIONS.map(([val, t]) => (val === '최소근로' && lock) ? [val, `최소근로 (월 ${minWorkLimit()}회 모두 씀)`, true] : [val, t, false]);
+        const opts = base.some(([val]) => val === cur) ? base : [...base, [cur, cur, false]];
+        return opts.map(([val, t, dis]) => `<option value="${escapeHtml(val)}" ${val === cur ? 'selected' : ''} ${dis ? 'disabled' : ''}>${escapeHtml(t)}</option>`).join('');
+    }
+    const minWorkMsg = () => `최소근로는 한 달에 최대 ${minWorkLimit()}번까지 쓸 수 있습니다.`;
+    function customHolidayList() {
+        const raw = data._config && data._config.customHolidaysJson;
+        if (raw === undefined) return CH_DEFAULT;
+        try { const v = JSON.parse(raw); return Array.isArray(v) ? v : CH_DEFAULT; } catch (e) { return CH_DEFAULT; }
+    }
+    // 규칙 하나가 그 해에 해당하는 날짜(Date). n이 5면 '마지막'
+    function chDate(h, year) {
+        const m = Number(h.m);
+        if (!(m >= 1 && m <= 12)) return null;
+        if (h.kind === 'nth') {
+            const w = Number(h.w), n = Number(h.n);
+            if (!(w >= 0 && w <= 6) || !(n >= 1 && n <= 5)) return null;
+            if (n === 5) { const d = new Date(year, m, 0); while (d.getDay() !== w) d.setDate(d.getDate() - 1); return d; }
+            const first = new Date(year, m - 1, 1);
+            const day = 1 + ((w - first.getDay() + 7) % 7) + (n - 1) * 7;
+            const d = new Date(year, m - 1, day);
+            return d.getMonth() === m - 1 ? d : null;
+        }
+        const d = Number(h.d);
+        if (!(d >= 1 && d <= 31)) return null;
+        return new Date(year, m - 1, Math.min(d, new Date(year, m, 0).getDate()));
+    }
+    const chCache = {};
+    function customHolidaysOf(year) {   // {'2026-11-23': '연구원 창립기념일', ...}
+        const key = year + '|' + ((data._config && data._config.customHolidaysJson) || 'default');
+        if (chCache[key]) return chCache[key];
+        const map = {};
+        customHolidayList().forEach(h => {
+            const d = chDate(h, year);
+            if (d) map[getLocalDateString(d)] = h.name || '쉬는 날';
+        });
+        return (chCache[key] = map);
+    }
     function holidayName(dateStr) {
         const y = Number(dateStr.slice(0, 4));
-        return (holidays[y] && holidays[y][dateStr]) || '';
+        return (holidays[y] && holidays[y][dateStr]) || customHolidaysOf(y)[dateStr] || '';
     }
     function editValues(dateStr) {
         const entry = (data[dateStr] && !data[dateStr]._deleted) ? data[dateStr] : {};
         const hol = (data[dateStr] && !data[dateStr]._deleted) ? '' : holidayName(dateStr);
         if (hol) return { type: '휴일', ci: '', co: '', note: hol, has: false, auto: true };   // 기록 없는 공휴일은 휴일+이름으로(저장 안 한 값)
         const autoNote = (data[dateStr] && !data[dateStr]._deleted && !entry.note) ? holidayName(dateStr) : '';   // 기록은 있는데 메모가 빈 공휴일: 이름만 메모에 보여 줌
-        const [y, m, d] = dateStr.split('-').map(Number);
-        const dow = new Date(y, m - 1, d).getDay();
-        const isHoliday = holidays[y] && holidays[y][dateStr];
         let ci = formatTimeForUI(entry.clockIn), co = formatTimeForUI(entry.clockOut);
-        // 기록이 없고 공휴일이 아닌 평일이면 요일별 기본 시각을 미리 넣어 둔다(근태 종류가 있는 날은 넣지 않음)
-        if (!entry.clockIn && !entry.clockOut && !entry.type && !isHoliday && DEFAULT_HOURS[dow]) { ci = DEFAULT_HOURS[dow].in; co = DEFAULT_HOURS[dow].out; }
+        // 기록이 없고 공휴일이 아닌 평일이면 근무시간 기본값(요일·전날·다음 날 근태 규칙)을 미리 넣어 둔다(근태 종류가 있는 날은 넣지 않음)
+        const wd = workDefaults(dateStr);
+        if (!entry.clockIn && !entry.clockOut && !entry.type && wd) { ci = wd.in; co = wd.out; }
         return { type: entry.type || '', ci, co, note: entry.note || autoNote, has: !!(data[dateStr] && !data[dateStr]._deleted), auto: !!autoNote };
     }
     function fillEditCell(dayDiv, dateStr) {
@@ -606,7 +673,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const box = document.createElement('div');
         box.className = 'ed-box';
         box.innerHTML = `
-            <select class="ed-type" aria-label="근태 종류">${(TYPE_OPTIONS.some(([val]) => val === v.type) ? TYPE_OPTIONS : [...TYPE_OPTIONS, [v.type, v.type]]).map(([val, t]) => `<option value="${escapeHtml(val)}" ${val === v.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
+            <select class="ed-type" aria-label="근태 종류">${typeOptionsHtml(dateStr, v.type)}</select>
             <div class="ed-times"><input class="ed-in" value="${escapeHtml(v.ci)}" placeholder="시무" inputmode="numeric" maxlength="5" aria-label="시무"><span>~</span><input class="ed-out" value="${escapeHtml(v.co)}" placeholder="종무" inputmode="numeric" maxlength="5" aria-label="종무"></div>
             <input class="ed-note" value="${escapeHtml(v.note)}" placeholder="메모" maxlength="100" aria-label="메모">
             <div class="ed-actions"><button type="button" class="ed-ok">저장</button>${v.has ? '<button type="button" class="ed-del">지우기</button>' : ''}<button type="button" class="ed-cancel" aria-label="취소">✕</button></div>
@@ -638,10 +705,56 @@ document.addEventListener('DOMContentLoaded', () => {
     // Esc는 되돌리기. 모두 비우면 지운 것으로 본다. 좁은 화면(760px 이하)은 칸이 좁아 예전처럼 눌러서 연다.
     const isLive = () => !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
     const calendarFocused = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input, select') && calendarBody.contains(a)); };
-    function defaultHoursFor(dateStr) {
-        const [y, m, d] = dateStr.split('-').map(Number);
-        if (holidays[y] && holidays[y][dateStr]) return null;
-        return DEFAULT_HOURS[new Date(y, m - 1, d).getDay()] || null;
+    function defaultHoursFor(dateStr) { return workDefaults(dateStr); }
+
+    // --- 근무시간 기본값 계산 ---
+    function workCfg() {   // 저장된 설정 위에 처음 값을 깔아서 빠진 칸을 채운다
+        const saved = (data._config && data._config.work) || {};
+        const week = {}, rules = {};
+        Object.keys(WORK_DEFAULT.week).forEach(k => { week[k] = { ...WORK_DEFAULT.week[k], ...((saved.week || {})[k] || {}) }; });
+        WORK_TYPES.forEach(t => { rules[t] = { ...WORK_DEFAULT.rules[t], ...((saved.rules || {})[t] || {}) }; });
+        return { week, rules };
+    }
+    function parseHM(s) {   // '09:00' → 분. 잘못되었거나 비었거나 '-'면 null
+        const m = /^(\d{1,2}):(\d{2})$/.exec(String(s == null ? '' : s).trim());
+        if (!m) return null;
+        const h = +m[1], mi = +m[2];
+        return (h < 24 && mi < 60) ? h * 60 + mi : null;
+    }
+    function parseOut(s, inMin) {   // '+4:00'(시무로부터) 또는 '16:00'
+        s = String(s == null ? '' : s).trim();
+        if (s.charAt(0) === '+') {
+            const m = /^\+(\d{1,2}):(\d{2})$/.exec(s);
+            return m ? inMin + (+m[1]) * 60 + (+m[2]) : null;
+        }
+        return parseHM(s);
+    }
+    function typeOfDay(ds) {   // 그날의 근태. 기록이 없는 공휴일은 '휴일'로 본다(엑셀에서는 휴일로 적는 날)
+        const e = data[ds];
+        if (e && !e._deleted) return e.type || '';
+        return holidayName(ds) ? '휴일' : '';
+    }
+    function addDays(ds, n) { const dt = liveDate(ds); dt.setDate(dt.getDate() + n); return getLocalDateString(dt); }
+    function workDefaults(ds) {   // {in:'09:00', out:'22:00'} 또는 null(주말·공휴일·설정이 잘못된 경우)
+        const dow = liveDate(ds).getDay();
+        if (dow < 1 || dow > 5 || holidayName(ds)) return null;
+        const cfg = workCfg(), w = cfg.week[WORK_WEEK_KEYS[dow]];
+        let inMin = parseHM(w.in);
+        if (inMin == null) return null;
+        if (dow >= 2) {   // 화~금: 전날 근태에 따른 출근 시각(월요일은 월요일 값 그대로)
+            const r = cfg.rules[typeOfDay(addDays(ds, -1))];
+            const n = r ? parseHM(r.nextIn) : null;
+            if (n != null) inMin = n;
+        }
+        let outSpec = w.out;
+        if (dow <= 4) {   // 월~목: 다음 날 근태에 따른 퇴근 시각(금요일은 금요일 값 그대로)
+            const r = cfg.rules[typeOfDay(addDays(ds, 1))];
+            if (r && parseOut(r.prevOut, inMin) != null) outSpec = r.prevOut;
+        }
+        const outMin = parseOut(outSpec, inMin);
+        if (outMin == null || outMin >= 24 * 60) return null;
+        const f = (min) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+        return { in: f(inMin), out: f(outMin) };
     }
     // 이 근태는 시무·종무를 빈칸으로 보이고 인정 시간만 보인다(2026-12-09 사용자 요청).
     // 저장된 시각은 지우지 않는다(엑셀에서 보내온 시각이라 지우면 엑셀과 다시 주고받게 됨).
@@ -663,7 +776,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (entry) dayDiv.classList.add('has-entry');
         dayDiv.dataset.date = dateStr;
         dayDiv._init = v;
-        const opts = TYPE_OPTIONS.some(([val]) => val === v.type) ? TYPE_OPTIONS : [...TYPE_OPTIONS, [v.type, v.type]];
         // 순서: 근태 → 시무~종무 → 인정 시간 → 메모(맨 아래). 인정 시간이 없는 칸도 한 줄을 비워 둬 메모 줄이 칸마다 맞는다(2026-12-09 사용자)
         const ackEntry = entry || (hol ? { type: '휴일' } : null);
         const ack = ackEntry ? calculateAcknowledgedTime(dateStr, ackEntry) : 0;
@@ -671,7 +783,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const box = document.createElement('div');
         box.className = 'ed-box';
         box.innerHTML = `
-            <select class="ed-type${v.type ? ' filled' : ''}" aria-label="${dateStr} 근태 종류">${opts.map(([val, t]) => `<option value="${escapeHtml(val)}" ${val === v.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
+            <select class="ed-type${v.type ? ' filled' : ''}${v.type === '휴일' ? ' t-hol' : ''}" aria-label="${dateStr} 근태 종류">${typeOptionsHtml(dateStr, v.type)}</select>
             <div class="ed-times"><input class="ed-in${v.ci ? ' filled' : ''}" value="${escapeHtml(v.ci)}" placeholder="${def ? def.in : '시무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 시무"><span>~</span><input class="ed-out${v.co ? ' filled' : ''}" value="${escapeHtml(v.co)}" placeholder="${def ? def.out : '종무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 종무"></div>
             <div class="ack-time">${ackHtml}</div>
             <input class="ed-note${v.note ? ' filled' : ''}" value="${escapeHtml(v.note)}" placeholder="" maxlength="100" aria-label="${dateStr} 메모" title="${escapeHtml(v.note)}">
@@ -687,6 +799,10 @@ document.addEventListener('DOMContentLoaded', () => {
         let ciRaw = cell.querySelector('.ed-in').value.trim(), coRaw = cell.querySelector('.ed-out').value.trim();
         const dirty = t !== init.type || ciRaw !== init.ci || coRaw !== init.co || note !== init.note.trim();
         if (!dirty && (!force || init.auto)) return;   // 안 고친 공휴일은 Enter로도 저장하지 않는다
+        if (t === '최소근로' && init.type !== '최소근로' && minWorkUsed(ds) >= minWorkLimit()) {   // 한 달 한도(드롭다운에서 막혀 있지만 다른 기기에서 늘었을 때를 대비)
+            cell.querySelector('.ed-msg').textContent = minWorkMsg();
+            return;
+        }
         if (isNoTime(t)) {   // 시각 칸은 빈칸으로 보이기만 하고, 저장된 시각은 그대로 둔다
             const cur = (data[ds] && !data[ds]._deleted) ? data[ds] : {};
             ciRaw = formatTimeForUI(cur.clockIn); coRaw = formatTimeForUI(cur.clockOut);
@@ -747,7 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!cell) return;
         e.target.classList.remove('bad');
         e.target.classList.toggle('filled', !!e.target.value);
-        if (e.target.matches('.ed-type')) setNoTime(cell, isNoTime(e.target.value));
+        if (e.target.matches('.ed-type')) { setNoTime(cell, isNoTime(e.target.value)); e.target.classList.toggle('t-hol', e.target.value === '휴일'); }
         cell.querySelector('.ed-msg').textContent = '';
     });
     if (window.matchMedia) window.matchMedia('(max-width: 760px)').addEventListener('change', () => { editDate = null; editInit = null; renderNow(); });
@@ -768,6 +884,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const t = cell.querySelector('.ed-type').value, ciRaw = cell.querySelector('.ed-in').value.trim(), coRaw = cell.querySelector('.ed-out').value.trim(), note = cell.querySelector('.ed-note').value.trim();
         const dirty = t !== editInit.type || ciRaw !== editInit.ci || coRaw !== editInit.co || note !== editInit.note.trim();
         if (!dirty && (!force || editInit.auto)) { stopEdit(); return; }   // 안 고친 공휴일은 Enter로도 저장하지 않는다
+        if (t === '최소근로' && editInit.type !== '최소근로' && minWorkUsed(editDate) >= minWorkLimit()) {
+            cell.querySelector('.ed-msg').textContent = minWorkMsg();
+            return;
+        }
         const ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
         if ((ciRaw && ci === 'INVALID') || (coRaw && co === 'INVALID')) {
             cell.querySelector('.ed-msg').textContent = '시각은 0900 또는 09:00처럼 적어 주세요.';
@@ -798,6 +918,251 @@ document.addEventListener('DOMContentLoaded', () => {
     selResetDay.innerHTML = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}일</option>`).join('');
     const showVacMsg = (text) => { vacMsg.textContent = text; vacMsg.className = 'form-msg error'; vacMsg.style.display = text ? 'block' : 'none'; };
 
+    // --- 근무시간 기본값 설정 창 ---
+    const workBox = document.getElementById('work-defaults-box');
+    const workMsg = document.getElementById('work-setting-msg');
+    const showWorkMsg = (text, ok) => { workMsg.textContent = text; workMsg.className = 'form-msg ' + (ok ? 'success' : 'error'); workMsg.style.display = text ? 'block' : 'none'; };
+    const WD_ROWS = [['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금']];
+    workBox.innerHTML = `
+        <div class="wd-grid">
+            <span class="wd-head"></span><span class="wd-head">시무</span><span class="wd-head">종무</span>
+            ${WD_ROWS.map(([k, label]) => `<span class="wd-label">${label}요일</span>
+                <input class="form-input form-input-sm" data-wk="${k}" data-f="in" placeholder="09:00" maxlength="5" aria-label="${label}요일 시무">
+                <input class="form-input form-input-sm" data-wk="${k}" data-f="out" placeholder="22:00 또는 +4:00" maxlength="6" aria-label="${label}요일 종무">`).join('')}
+        </div>
+        <div class="wd-sub">근무형태에 따라 바뀌는 시각</div>
+        <div class="wd-grid">
+            <span class="wd-head">근무형태</span><span class="wd-head">다음 날 출근</span><span class="wd-head">전날 퇴근</span>
+            ${WORK_TYPES.map(t => `<span class="wd-label">${escapeHtml(t)}</span>
+                <input class="form-input form-input-sm" data-rule="${escapeHtml(t)}" data-f="nextIn" placeholder="없음" maxlength="5" aria-label="${escapeHtml(t)} 다음 날 출근">
+                <input class="form-input form-input-sm" data-rule="${escapeHtml(t)}" data-f="prevOut" placeholder="없음" maxlength="6" aria-label="${escapeHtml(t)} 전날 퇴근">`).join('')}
+        </div>`;
+    const inputMinWork = document.getElementById('input-minwork-limit');
+    const shownWork = (v) => (v === '-' || v == null) ? '' : v;
+    function fillWorkForm() {
+        const cfg = workCfg();
+        workBox.querySelectorAll('input[data-wk]').forEach(i => { i.value = shownWork(cfg.week[i.dataset.wk][i.dataset.f]); i.classList.remove('bad'); });
+        workBox.querySelectorAll('input[data-rule]').forEach(i => { i.value = shownWork(cfg.rules[i.dataset.rule][i.dataset.f]); i.classList.remove('bad'); });
+        inputMinWork.value = String(minWorkLimit());
+        inputMinWork.classList.remove('bad');
+        showWorkMsg('');
+        fillBulkRange();
+    }
+    // 입력 글자를 저장 형식으로: '9:00'·'0900'→'09:00', '+4'→'+4:00', 비어 있으면 optional일 때 '-'. 잘못되면 null
+    function normWork(raw, rel, optional) {
+        const s = String(raw || '').trim();
+        if (!s) return optional ? '-' : null;
+        if (s.charAt(0) === '+') {
+            if (!rel) return null;
+            const m = /^\+\s*(\d{1,2})(?::(\d{2}))?$/.exec(s);
+            if (!m) return null;
+            const mi = m[2] ? +m[2] : 0;
+            return mi < 60 ? `+${+m[1]}:${pad2(mi)}` : null;
+        }
+        const t = normalizeTime(s);
+        return (!t || t === 'INVALID') ? null : t.slice(0, 5);
+    }
+    // 설정을 이 기기에 저장하고 로그인되어 있으면 서버에도 올린다(연차 설정과 같은 방식)
+    function persistConfig() {
+        data._config.updatedAt = Date.now();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        if (isSyncEnabled && window.firebase && currentUser) {
+            try {
+                firebase.database().ref('users/' + currentUser.uid).set(data)
+                    .then(() => console.log('설정 클라우드 동기화 완료'))
+                    .catch(err => console.error('설정 동기화 실패:', err));
+            } catch (err) { console.error('Firebase 접근 오류:', err); }
+        }
+    }
+    document.getElementById('btn-work-save').onclick = (e) => {
+        if (e) e.preventDefault();
+        const week = {}, rules = {};
+        let bad = null;
+        workBox.querySelectorAll('input').forEach(i => i.classList.remove('bad'));
+        const flag = (i, label) => { if (!bad) bad = `${label}: 시각은 0900 또는 09:00처럼${i.dataset.f === 'in' || i.dataset.f === 'nextIn' ? '' : ', 종무는 +4:00처럼'} 적어 주세요.`; i.classList.add('bad'); };
+        workBox.querySelectorAll('input[data-wk]').forEach(i => {
+            const k = i.dataset.wk, f = i.dataset.f;
+            const v = normWork(i.value, f === 'out', false);
+            if (v == null) flag(i, WD_ROWS.find(r => r[0] === k)[1] + '요일 ' + (f === 'in' ? '시무' : '종무'));
+            (week[k] = week[k] || {})[f] = v;
+        });
+        workBox.querySelectorAll('input[data-rule]').forEach(i => {
+            const t = i.dataset.rule, f = i.dataset.f;
+            const v = normWork(i.value, f === 'prevOut', true);
+            if (v == null) flag(i, t + (f === 'nextIn' ? ' 다음 날 출근' : ' 전날 퇴근'));
+            (rules[t] = rules[t] || {})[f] = v;
+        });
+        inputMinWork.classList.remove('bad');
+        const limRaw = inputMinWork.value.trim(), lim = Number(limRaw);
+        if (!limRaw || !Number.isInteger(lim) || lim < 0 || lim > 31) {
+            inputMinWork.classList.add('bad');
+            if (!bad) bad = '최소근로 횟수는 0~31 사이의 정수로 적어 주세요.';
+        }
+        if (bad) { showWorkMsg(bad, false); return; }
+        data._config.work = { week, rules };
+        data._config.minWorkLimit = lim;
+        persistConfig();
+        fillWorkForm();
+        render();
+        showWorkMsg('저장했습니다. 기록이 없는 평일의 회색 시각에 바로 적용됩니다.', true);
+    };
+    document.getElementById('btn-work-reset').onclick = (e) => {
+        if (e) e.preventDefault();
+        delete data._config.work;
+        delete data._config.minWorkLimit;
+        persistConfig();
+        fillWorkForm();
+        render();
+        showWorkMsg('처음 값(엑셀 기본 수식과 같은 값)으로 되돌렸습니다.', true);
+    };
+
+    // --- 쉬는 날 설정 창 (근로자의 날, 연구원 창립기념일 같은 공휴일 달력에 없는 날) ---
+    const chBox = document.getElementById('custom-holidays-box');
+    const chMsg = document.getElementById('custom-holidays-msg');
+    const showChMsg = (text, ok) => { chMsg.textContent = text; chMsg.className = 'form-msg ' + (ok ? 'success' : 'error'); chMsg.style.display = text ? 'block' : 'none'; };
+    const CH_NTH = [[1, '첫째'], [2, '둘째'], [3, '셋째'], [4, '넷째'], [5, '마지막']];
+    const CH_WD = [[1, '월요일'], [2, '화요일'], [3, '수요일'], [4, '목요일'], [5, '금요일']];
+    let chRows = [];
+    const optList = (list, sel, suffix) => list.map(([v, t]) => `<option value="${v}" ${Number(v) === Number(sel) ? 'selected' : ''}>${t}${suffix || ''}</option>`).join('');
+    function chRowHtml(h) {
+        const months = Array.from({ length: 12 }, (_, i) => [i + 1, `${i + 1}월`]);
+        const days = Array.from({ length: 31 }, (_, i) => [i + 1, `${i + 1}일`]);
+        const isNth = h.kind === 'nth';
+        return `<div class="ch-row">
+            <input class="form-input form-input-sm ch-name" value="${escapeHtml(h.name || '')}" placeholder="이름 (예: 연구원 창립기념일)" maxlength="30" aria-label="쉬는 날 이름">
+            <div class="ch-line">
+                <select class="form-input form-input-sm ch-kind" aria-label="규칙 종류"><option value="date" ${isNth ? '' : 'selected'}>매년 같은 날짜</option><option value="nth" ${isNth ? 'selected' : ''}>매년 ○째 주 ○요일</option></select>
+                <select class="form-input form-input-sm ch-m" aria-label="월">${optList(months, h.m)}</select>
+                ${isNth
+                    ? `<select class="form-input form-input-sm ch-n" aria-label="몇째 주">${optList(CH_NTH, h.n)}</select><select class="form-input form-input-sm ch-w" aria-label="요일">${optList(CH_WD, h.w)}</select>`
+                    : `<select class="form-input form-input-sm ch-d" aria-label="일">${optList(days, h.d)}</select>`}
+                <button type="button" class="ch-del" aria-label="이 쉬는 날 지우기" title="지우기">✕</button>
+            </div>
+            <div class="ch-next"></div>
+        </div>`;
+    }
+    function chReadRows() {   // 화면의 입력칸을 읽어 목록으로
+        return [...chBox.querySelectorAll('.ch-row')].map(row => {
+            const kind = row.querySelector('.ch-kind').value;
+            const base = { name: row.querySelector('.ch-name').value.trim(), kind, m: Number(row.querySelector('.ch-m').value) };
+            return kind === 'nth'
+                ? { ...base, n: Number(row.querySelector('.ch-n') ? row.querySelector('.ch-n').value : 4), w: Number(row.querySelector('.ch-w') ? row.querySelector('.ch-w').value : 1) }
+                : { ...base, d: Number(row.querySelector('.ch-d') ? row.querySelector('.ch-d').value : 1) };
+        });
+    }
+    function chUpdateNext() {   // 규칙이 어느 날짜가 되는지 올해부터 3년치를 보여 줘서 맞게 넣었는지 확인하게 한다
+        const y0 = new Date().getFullYear();
+        chBox.querySelectorAll('.ch-row').forEach((row, i) => {
+            const h = chReadRows()[i];
+            const dates = [0, 1, 2].map(k => chDate(h, y0 + k)).filter(Boolean).map(d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}(${WEEKDAY_KO[d.getDay()]})`);
+            row.querySelector('.ch-next').textContent = dates.length ? '해당 날짜: ' + dates.join(', ') : '';
+        });
+    }
+    function chRender() { chBox.innerHTML = chRows.map(chRowHtml).join('') || '<p class="help-text" style="margin:0">쉬는 날이 없습니다. 아래 [+ 쉬는 날 추가]로 넣으세요.</p>'; chUpdateNext(); }
+    function chFill() { chRows = JSON.parse(JSON.stringify(customHolidayList())); chRender(); showChMsg(''); }
+    chBox.addEventListener('change', (e) => {
+        if (e.target.matches('.ch-kind')) {   // 규칙 종류가 바뀌면 그 줄의 입력칸 모양이 바뀐다
+            const rows = chReadRows(); const i = [...chBox.querySelectorAll('.ch-row')].indexOf(e.target.closest('.ch-row'));
+            const h = rows[i];
+            rows[i] = h.kind === 'nth' ? { name: h.name, kind: 'nth', m: h.m, n: 4, w: 1 } : { name: h.name, kind: 'date', m: h.m, d: 1 };
+            chRows = rows; chRender(); return;
+        }
+        chUpdateNext();
+    });
+    chBox.addEventListener('input', () => { chUpdateNext(); showChMsg(''); });
+    chBox.addEventListener('click', (e) => {
+        const del = e.target.closest('.ch-del');
+        if (!del) return;
+        const rows = chReadRows(); rows.splice([...chBox.querySelectorAll('.ch-row')].indexOf(del.closest('.ch-row')), 1);
+        chRows = rows; chRender();
+    });
+    document.getElementById('btn-ch-add').onclick = (e) => { if (e) e.preventDefault(); chRows = chReadRows(); chRows.push({ name: '', kind: 'date', m: 1, d: 1 }); chRender(); showChMsg(''); };
+    document.getElementById('btn-ch-save').onclick = (e) => {
+        if (e) e.preventDefault();
+        const rows = chReadRows();
+        const bad = rows.findIndex(h => !h.name);
+        if (bad >= 0) { chBox.querySelectorAll('.ch-name')[bad].classList.add('bad'); showChMsg('이름을 적어 주세요.', false); return; }
+        data._config.customHolidaysJson = JSON.stringify(rows);
+        persistConfig();
+        chRows = rows; chRender();
+        render();
+        showChMsg('저장했습니다. 달력에 바로 반영됩니다.', true);
+    };
+    document.getElementById('btn-ch-reset').onclick = (e) => {
+        if (e) e.preventDefault();
+        delete data._config.customHolidaysJson;
+        persistConfig();
+        chFill();
+        render();
+        showChMsg('처음 값(근로자의 날, 연구원 창립기념일)으로 되돌렸습니다.', true);
+    };
+
+    // --- 기본값 일괄 저장: 기록이 비어 있는 평일에 위 기본값을 시무·종무로 저장 (2026-12-09 사용자: 6월 이후를 설정값으로 한꺼번에) ---
+    const bulkFrom = document.getElementById('bulk-from');
+    const bulkTo = document.getElementById('bulk-to');
+    const bulkMsg = document.getElementById('bulk-msg');
+    const btnBulk = document.getElementById('btn-bulk-apply');
+    let bulkArmed = null;   // 미리 센 결과. 같은 단추를 한 번 더 눌러야 저장한다
+    const showBulkMsg = (text, ok) => { bulkMsg.textContent = text; bulkMsg.className = 'form-msg ' + (ok ? 'success' : 'error'); bulkMsg.style.display = text ? 'block' : 'none'; };
+    const resetBulk = () => { bulkArmed = null; btnBulk.textContent = '일괄 저장'; };
+    function fillBulkRange() {   // 시작 달: 기록이 있는 마지막 달의 다음 달, 끝 달: 그 해 12월
+        let last = '';
+        Object.keys(data).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && data[k] && !data[k]._deleted && (data[k].clockIn || data[k].type) && k > last) last = k; });
+        const base = last ? new Date(+last.slice(0, 4), +last.slice(5, 7), 1) : new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+        bulkFrom.value = `${base.getFullYear()}-${pad2(base.getMonth() + 1)}`;
+        bulkTo.value = `${base.getFullYear()}-12`;
+        resetBulk(); showBulkMsg('');
+    }
+    function bulkTargets() {
+        const f = bulkFrom.value, t = bulkTo.value;
+        if (!/^\d{4}-\d{2}$/.test(f) || !/^\d{4}-\d{2}$/.test(t)) return { error: '시작 달과 끝 달을 골라 주세요.' };
+        if (f > t) return { error: '끝 달이 시작 달보다 앞입니다.' };
+        const [fy, fm] = f.split('-').map(Number), [ty, tm] = t.split('-').map(Number);
+        if ((ty - fy) * 12 + (tm - fm) >= 24) return { error: '한 번에 24개월까지만 저장할 수 있습니다.' };
+        const days = []; let hasRec = 0, hols = 0;
+        const end = new Date(ty, tm, 0);
+        for (const d = new Date(fy, fm - 1, 1); d <= end; d.setDate(d.getDate() + 1)) {
+            const dow = d.getDay();
+            if (dow < 1 || dow > 5) continue;
+            const ds = getLocalDateString(d);
+            if (data[ds] && !data[ds]._deleted) { hasRec++; continue; }
+            if (holidayName(ds)) { hols++; continue; }
+            const wd = workDefaults(ds);
+            if (wd) days.push([ds, wd]);
+        }
+        return { days, hasRec, hols };
+    }
+    [bulkFrom, bulkTo].forEach(e => e.addEventListener('input', () => { resetBulk(); showBulkMsg(''); }));
+    btnBulk.onclick = (e) => {
+        if (e) e.preventDefault();
+        if (!bulkArmed) {
+            const r = bulkTargets();
+            if (r.error) { showBulkMsg(r.error, false); return; }
+            if (!r.days.length) { showBulkMsg(`저장할 날이 없습니다(기록이 있는 ${r.hasRec}일, 공휴일 ${r.hols}일은 건너뜀).`, false); return; }
+            bulkArmed = r;
+            btnBulk.textContent = `${r.days.length}일 저장 확인`;
+            showBulkMsg(`${r.days.length}일에 기본값을 저장합니다(기록이 있는 ${r.hasRec}일, 공휴일 ${r.hols}일은 건너뜀). 맞으면 단추를 한 번 더 누르세요.`, true);
+            return;
+        }
+        const now = Date.now(), upd = {};
+        bulkArmed.days.forEach(([ds, wd]) => {
+            const rec = { clockIn: wd.in + ':00', clockOut: wd.out + ':00', type: '', note: '', updatedAt: now };
+            data[ds] = rec; upd[ds] = rec;
+        });
+        const n = bulkArmed.days.length;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        if (isSyncEnabled && window.firebase && currentUser) {
+            try {
+                firebase.database().ref('users/' + currentUser.uid).update(upd)
+                    .then(() => console.log('일괄 저장 클라우드 동기화 완료'))
+                    .catch(err => console.error('일괄 저장 동기화 실패:', err));
+            } catch (err) { console.error('Firebase 접근 오류:', err); }
+        }
+        resetBulk();
+        render();
+        showBulkMsg(`${n}일에 기본값을 저장했습니다.`, true);
+    };
+
     syncSettingsBtn.onclick = () => {
         updateAuthUI(currentUser);
         inputVacationBudget.value = data._config.vacationBudget || '';
@@ -805,6 +1170,8 @@ document.addEventListener('DOMContentLoaded', () => {
         selResetMonth.value = String(r.m);
         selResetDay.value = String(r.d);
         showVacMsg('');
+        fillWorkForm();
+        chFill();
         syncModal.style.display = 'flex';
     };
 
@@ -956,6 +1323,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     prevMonthBtn.onclick = () => { currentDate.setMonth(currentDate.getMonth() - 1); render(); };
     nextMonthBtn.onclick = () => { currentDate.setMonth(currentDate.getMonth() + 1); render(); };
+    // 오늘이 있는 달로 이동(2026-12-09 사용자)
+    document.getElementById('today-btn').onclick = () => {
+        currentDate = new Date();
+        render();
+        const t = calendarBody.querySelector('.day-cell.today');
+        if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
 
     // --- File-based Backup & GitHub Sync ---
 

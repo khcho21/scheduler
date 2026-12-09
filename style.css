@@ -28,6 +28,7 @@
   --accent-hover: #0a7d5a;
   --accent-soft: rgba(11, 133, 97, 0.10);
   --accent-faint: rgba(11, 133, 97, 0.05);   /* 시무·종무·인정 칸: 메모칸 정도로 옅게 (2026-12-09 사용자) */
+  --accent-strong-soft: rgba(11, 133, 97, 0.20);   /* 근태 칸: 연한 초록보다 조금 진하게 (2026-12-09 사용자) */
   --accent-border: rgba(11, 133, 97, 0.35);
   --accent-text: #087052;
   --on-accent: #ffffff;
@@ -37,6 +38,7 @@
   --success-text: #087052;
   --warning: #d97706;
   --warning-soft: rgba(217, 119, 6, 0.12);
+  --warning-strong-soft: rgba(217, 119, 6, 0.20);   /* 휴일 근태 칸: 기존 주황, 평일 근태 칸(초록 20%)과 같은 진하기 (2026-12-09 사용자) */
   --warning-text: #9a4a06;
   --danger: #dc2626;
   --danger-soft: rgba(220, 38, 38, 0.07);
@@ -77,6 +79,7 @@
   --accent-hover: #29a87e;
   --accent-soft: rgba(47, 191, 143, 0.14);
   --accent-faint: rgba(47, 191, 143, 0.07);
+  --accent-strong-soft: rgba(47, 191, 143, 0.26);
   --accent-border: rgba(47, 191, 143, 0.40);
   --accent-text: #5fd9ad;
   --on-accent: #06281d;
@@ -86,6 +89,7 @@
   --success-text: #5fd9ad;
   --warning: #f59e0b;
   --warning-soft: rgba(245, 158, 11, 0.15);
+  --warning-strong-soft: rgba(245, 158, 11, 0.26);
   --warning-text: #fbbf24;
   --danger: #ef4444;
   --danger-soft: rgba(239, 68, 68, 0.12);
@@ -227,7 +231,7 @@ button { font: inherit; color: inherit; }
   padding: 0.14rem 0.45rem; border-radius: 7px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
-.badge-type { background: var(--warning-soft); color: var(--warning-text); }
+.badge-type { background: var(--accent-strong-soft); color: var(--accent-text); }   /* 근태 칸은 녹색 계열(2026-12-09 사용자) */
 .badge-work { background: var(--accent-soft); color: var(--accent-text); font-variant-numeric: tabular-nums; }
 .badge-note { background: var(--bg-muted); color: var(--text-secondary); font-weight: 600; }
 .ack-time { margin-top: auto; font-size: 0.74rem; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -236,7 +240,7 @@ button { font: inherit; color: inherit; }
 .legend { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.8rem; padding: 0 0.2rem; font-size: 0.8rem; color: var(--text-muted); }
 .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-.dot-type { background: var(--warning); }
+.dot-type { background: var(--accent); }
 .dot-work { background: var(--accent); }
 .dot-holiday { background: var(--danger); }
 
@@ -398,7 +402,10 @@ select.form-input { appearance: auto; }
 }
 .live .ed-box input::placeholder { color: var(--text-muted); opacity: 0.55; font-weight: 500; }
 .live .ed-box .filled { color: var(--text-primary); }
-.live .ed-box select.filled { background-color: var(--warning-soft); color: var(--warning-text); font-weight: 700; }
+.live .ed-box select.filled { background-color: var(--accent-strong-soft); color: var(--accent-text); font-weight: 700; }
+/* 휴일 근태 칸만 기존 주황(공휴일 칸의 빨간 바탕 위에서 초록은 회색빛으로 보여서). 진하기는 평일 근태 칸과 같게 */
+.live .ed-box select.filled.t-hol { background-color: var(--warning-strong-soft); color: var(--warning-text); }
+.badge-type.badge-hol { background: var(--warning-strong-soft); color: var(--warning-text); }
 /* 시무·종무·인정 시간·메모 칸은 값이 있을 때 같은 색(2026-12-09 사용자: 메모와 같은 색으로) */
 .live .ed-times input.filled, .live .ed-box input.ed-note.filled { background: var(--bg-muted); color: var(--text-secondary); font-weight: 600; }
 .live .ed-box select:hover, .live .ed-box input:hover { border-color: var(--border-strong); }
@@ -422,7 +429,7 @@ select.form-input { appearance: auto; }
 .live .ack-time b { color: inherit; font-weight: inherit; }
 /* 넓은 화면은 시무~종무 칸이 초록이 아니라 메모와 같은 색이라 범례의 초록 점을 뺀다 */
 @media (min-width: 761px) { .legend-work { display: none !important; } }
-.live .ack-time:empty { background: transparent; }
+.live .ack-time:empty { background: var(--bg-sunken); }   /* 인정 시간이 없어도 빈 칸 박스로 보인다(2026-12-09 사용자). 비어 있는 시무·종무 칸과 같은 색 */
 .live .ack-time:empty::before { content: '\00a0'; }
 .live .holiday-name { text-align: center; }
 
@@ -438,3 +445,20 @@ select.form-input { appearance: auto; }
   .live .ed-times { gap: 0.1rem; }
   .live .ed-times input { padding-left: 0.15rem; padding-right: 0.15rem; }
 }
+
+/* 2026-12-09 설정 창: 근무시간 기본값(요일별 시무·종무, 근무형태별 다음 날 출근·전날 퇴근) */
+.wd-grid { display: grid; grid-template-columns: 5.4rem minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 0.5rem; align-items: center; }
+.wd-head { font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-align: center; }
+.wd-label { font-size: 0.88rem; font-weight: 600; color: var(--text-secondary); }
+.wd-sub { margin: 0.85rem 0 0.4rem; font-size: 0.85rem; font-weight: 700; color: var(--text-secondary); }
+.form-input-sm { padding: 0.4rem 0.5rem; font-size: 0.9rem; text-align: center; }
+.form-input-sm.bad { border-color: var(--danger); }
+
+/* 2026-12-09 설정 창: 쉬는 날(회사 휴일) 목록 */
+.ch-row { padding: 0.55rem 0; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 0.35rem; }
+.ch-row:first-child { border-top: none; padding-top: 0; }
+.ch-name { text-align: left; }
+.ch-line { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
+.ch-line select { flex: 1 1 auto; min-width: 4.5rem; width: auto; padding-left: 0.35rem; padding-right: 0.35rem; }
+.ch-del { flex: 0 0 auto; width: 2rem; height: 2rem; border: 1px solid var(--border-strong); background: var(--bg-surface); color: var(--danger-text); border-radius: 8px; cursor: pointer; font-size: 0.85rem; }
+.ch-next { font-size: 0.78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }

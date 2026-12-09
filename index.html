@@ -15,7 +15,7 @@
             root.setAttribute('data-theme-pref', pref);
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=30">
+    <link rel="stylesheet" href="style.css?v=37">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0b8561">
     <link rel="apple-touch-icon" href="icon.png">
@@ -81,6 +81,7 @@
                     <p class="page-desc">평일 근무시간과 휴가를 기록합니다. 칸에 바로 적으면 됩니다. 다른 곳을 누르거나 Enter를 치면 저장, Esc는 되돌리기, 모두 비우면 지웁니다.</p>
                 </div>
                 <div class="month-nav">
+                    <button class="btn btn-secondary" id="today-btn" type="button" title="오늘 날짜가 있는 달로 이동">오늘</button>
                     <button class="btn btn-secondary btn-icon" id="prev-month" type="button" aria-label="이전 달">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
                     </button>
@@ -132,7 +133,7 @@
                 <div class="legend">
                     <span><i class="legend-dot dot-type"></i>근태 종류</span>
                     <span class="legend-work"><i class="legend-dot dot-work"></i>시무~종무</span>
-                    <span><i class="legend-dot dot-holiday"></i>공휴일</span>
+                    <span><i class="legend-dot dot-holiday"></i>공휴일·쉬는 날</span>
                 </div>
             </section>
         </main>
@@ -186,6 +187,52 @@
             </div>
 
             <div class="modal-section">
+                <div class="section-title">근무시간 기본값</div>
+                <p class="help-text" style="margin-top: 0; margin-bottom: 0.7rem;">기록이 없는 평일에 회색으로 보이는 시무·종무입니다(칸에서 Enter를 치면 이 값으로 저장). 처음 값은 엑셀 근무시간 시트의 기본 수식과 같습니다.</p>
+                <div id="work-defaults-box"></div>
+                <p class="help-text">종무는 <b>+4:00</b>처럼 쓰면 시무로부터 4시간 뒤, <b>16:00</b>이면 그 시각입니다. 근무형태 칸은 그 근태인 날의 <b>다음 날 시무</b>와 <b>전날 종무</b>를 바꿉니다. 비우면 적용하지 않습니다. 월요일 시무와 금요일 종무는 요일 값을 따릅니다.</p>
+                <div class="form-group" style="margin-top: 0.9rem;">
+                    <label class="form-label" for="input-minwork-limit">최소근로 한 달 최대 횟수</label>
+                    <div class="input-row">
+                        <input class="form-input form-input-sm" type="number" id="input-minwork-limit" min="0" max="31" step="1" placeholder="2">
+                        <span class="unit">회</span>
+                    </div>
+                    <p class="help-text">그 달에 최소근로가 이만큼 있으면 다른 날에는 최소근로를 고를 수 없습니다(이미 최소근로인 날은 그대로 둡니다).</p>
+                </div>
+                <div id="work-setting-msg" class="form-msg" style="display: none;"></div>
+                <div class="modal-actions">
+                    <button id="btn-work-reset" class="btn btn-secondary" type="button">처음 값으로</button>
+                    <button id="btn-work-save" class="btn btn-secondary" type="button">저장</button>
+                </div>
+            </div>
+
+            <div class="modal-section">
+                <div class="section-title">쉬는 날 (공휴일 달력에 없는 날)</div>
+                <p class="help-text" style="margin-top: 0; margin-bottom: 0.7rem;">여기에 넣은 날은 공휴일처럼 빨간 칸에 "휴일"로 보이고, 목표 근로시간에서 빠집니다. 매년 같은 날짜이거나 매년 "○월 ○째 주 ○요일"인 날을 넣을 수 있습니다.</p>
+                <div id="custom-holidays-box"></div>
+                <div id="custom-holidays-msg" class="form-msg" style="display: none; margin-top: 0.6rem;"></div>
+                <div class="modal-actions">
+                    <button id="btn-ch-add" class="btn btn-secondary" type="button">+ 쉬는 날 추가</button>
+                    <button id="btn-ch-reset" class="btn btn-secondary" type="button">처음 값으로</button>
+                    <button id="btn-ch-save" class="btn btn-secondary" type="button">저장</button>
+                </div>
+            </div>
+
+            <div class="modal-section">
+                <div class="section-title">기본값 일괄 저장</div>
+                <p class="help-text" style="margin-top: 0; margin-bottom: 0.7rem;">엑셀에 아직 없는 달처럼 비어 있는 평일에 위 기본값을 시무·종무로 저장합니다. 이미 기록이 있는 날과 공휴일은 건너뜁니다. 저장하면 누적 근로시간에 들어갑니다.</p>
+                <div class="input-row">
+                    <input class="form-input form-input-sm" type="month" id="bulk-from" aria-label="시작 달">
+                    <span class="unit">~</span>
+                    <input class="form-input form-input-sm" type="month" id="bulk-to" aria-label="끝 달">
+                </div>
+                <div id="bulk-msg" class="form-msg" style="display: none; margin-top: 0.6rem;"></div>
+                <div class="modal-actions">
+                    <button id="btn-bulk-apply" class="btn btn-secondary" type="button">일괄 저장</button>
+                </div>
+            </div>
+
+            <div class="modal-section">
                 <div class="section-title">파일 백업</div>
                 <div class="grid-2">
                     <button id="btn-export" class="btn btn-secondary" type="button">데이터 내보내기</button>
@@ -217,6 +264,6 @@
     </div>
 
     <script src="holidays.js"></script>
-    <script src="app.js?v=30"></script>
+    <script src="app.js?v=37"></script>
 </body>
 </html>
