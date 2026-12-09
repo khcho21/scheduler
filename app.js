@@ -200,15 +200,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const prevMonthBtn = document.getElementById('prev-month');
     const nextMonthBtn = document.getElementById('next-month');
     
-    const editModal = document.getElementById('edit-modal');
-    const modalDateTitle = document.getElementById('modal-date');
-    const inputType = document.getElementById('input-type');
-    const inputClockIn = document.getElementById('input-clock-in');
-    const inputClockOut = document.getElementById('input-clock-out');
-    const inputNote = document.getElementById('input-note');
-    const modalSaveBtn = document.getElementById('modal-save');
-    const modalCancelBtn = document.getElementById('modal-cancel');
-    const modalDeleteBtn = document.getElementById('modal-delete');
 
     const baseHoursEl = document.getElementById('base-hours');
     const totalHoursEl = document.getElementById('total-hours');
@@ -442,7 +433,13 @@ document.addEventListener('DOMContentLoaded', () => {
         vacationRemainingEl.innerText = `${displayRemaining}d`;
     }
 
+    // 칸을 고치는 중이면 다시 그리기를 미룬다(휴대폰에서 고친 값이 실시간으로 들어와도 입력 중인 칸이 사라지지 않게)
     function render() {
+        if (editDate) { pendingRender = true; return; }
+        renderNow();
+    }
+    function renderNow() {
+        pendingRender = false;
         calendarBody.innerHTML = '';
         const year = currentDate.getFullYear();
         const month = currentDate.getMonth();
@@ -480,6 +477,10 @@ document.addEventListener('DOMContentLoaded', () => {
             // 토(6), 일(0) 제외
             if (dayOfWeek !== 0 && dayOfWeek !== 6) {
                 calendarBody.appendChild(createDayCell(date, false));
+                // 휴대폰: 고치는 칸은 그 주 아래에 한 줄 전체로 연다(칸 자리에 넓히면 뒤 날짜들의 요일 줄이 밀림)
+                if (editDate && isNarrow() && (dayOfWeek === 5 || d === lastDay) && mondayOf(getLocalDateString(date)) === mondayOf(editDate)) {
+                    calendarBody.appendChild(makeEditRow(editDate));
+                }
             }
         }
 
@@ -507,6 +508,11 @@ document.addEventListener('DOMContentLoaded', () => {
             dayDiv.innerHTML += `<div class="holiday-name">${dayHolidays[dateStr]}</div>`;
         }
 
+        if (editDate === dateStr) {
+            if (!isNarrow()) { fillEditCell(dayDiv, dateStr); return dayDiv; }
+            dayDiv.classList.add('edit-src');   // 휴대폰: 입력칸은 이 주 아래 줄에 따로 연다
+        }
+
         if (data[dateStr] && !data[dateStr]._deleted) {
             const entry = data[dateStr];
 
@@ -528,34 +534,102 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        dayDiv.onclick = () => openModal(dateStr);
+        dayDiv.onclick = () => startEdit(dateStr);
         return dayDiv;
     }
 
-    function openModal(dateStr) {
-        selectedDateStr = dateStr;
-        const entry = data[dateStr] || {};
-
-        // 날짜 객체 생성 (timezone 문제 방지를 위해 분리 파싱)
+    // --- 달력 칸에서 바로 입력 (2026-12-09, 사용자: "팝업이 아니라 그냥 직접 입력하는 게 더 편할 것") ---
+    // 칸을 누르면 그 칸이 입력칸(근태·시무·종무·메모)으로 바뀐다. 고친 뒤 칸 밖을 누르면 저장,
+    // Enter·[저장]은 그대로(기본 시각 포함) 저장, Esc는 취소. 아무것도 안 고치고 나가면 저장하지 않는다.
+    let editDate = null, editInit = null, pendingRender = false;
+    const isNarrow = () => !!(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
+    const mondayOf = (ds) => { const [y, m, d] = ds.split('-').map(Number), dt = new Date(y, m - 1, d); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7)); return getLocalDateString(dt); };
+    function makeEditRow(dateStr) {
         const [y, m, d] = dateStr.split('-').map(Number);
-        const dateObj = new Date(y, m - 1, d);
-        const dayOfWeek = dateObj.getDay();
-        modalDateTitle.innerText = `${y}년 ${m}월 ${d}일 (${WEEKDAY_KO[dayOfWeek]})`;
-        const year = dateObj.getFullYear();
-        const isHoliday = holidays[year] && holidays[year][dateStr];
-
-        // 기록이 없고 공휴일이 아니며 평일인 경우 기본값 자동 세팅
-        if (!entry.clockIn && !entry.clockOut && !isHoliday && DEFAULT_HOURS[dayOfWeek]) {
-            inputClockIn.value = DEFAULT_HOURS[dayOfWeek].in;
-            inputClockOut.value = DEFAULT_HOURS[dayOfWeek].out;
-        } else {
-            inputClockIn.value = formatTimeForUI(entry.clockIn);
-            inputClockOut.value = formatTimeForUI(entry.clockOut);
+        const row = document.createElement('div');
+        row.className = 'day-cell ed-row';
+        row.innerHTML = `<div class="day-num">${m}/${d} (${WEEKDAY_KO[new Date(y, m - 1, d).getDay()]})</div>`;
+        fillEditCell(row, dateStr);
+        return row;
+    }
+    // 근태 목록은 FutureLink 엑셀(근무시간 시트)의 목록과 같게: 반차는 엑셀처럼 '휴가(4h)', '제외'도 있음 (2026-12-09)
+    const TYPE_OPTIONS = [['', '정상근무'], ['출장', '출장'], ['휴가', '휴가'], ['휴가(4h)', '휴가(4h) 반차'], ['공가', '공가'], ['병가', '병가'], ['봉사', '봉사(4.5h)'], ['휴일', '휴일'], ['최소근로', '최소근로'], ['제외', '제외']];
+    function editValues(dateStr) {
+        const entry = (data[dateStr] && !data[dateStr]._deleted) ? data[dateStr] : {};
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const dow = new Date(y, m - 1, d).getDay();
+        const isHoliday = holidays[y] && holidays[y][dateStr];
+        let ci = formatTimeForUI(entry.clockIn), co = formatTimeForUI(entry.clockOut);
+        // 기록이 없고 공휴일이 아닌 평일이면 요일별 기본 시각을 미리 넣어 둔다(근태 종류가 있는 날은 넣지 않음)
+        if (!entry.clockIn && !entry.clockOut && !entry.type && !isHoliday && DEFAULT_HOURS[dow]) { ci = DEFAULT_HOURS[dow].in; co = DEFAULT_HOURS[dow].out; }
+        return { type: entry.type || '', ci, co, note: entry.note || '', has: !!(data[dateStr] && !data[dateStr]._deleted) };
+    }
+    function fillEditCell(dayDiv, dateStr) {
+        const v = editValues(dateStr); editInit = v;
+        dayDiv.classList.add('editing');
+        const box = document.createElement('div');
+        box.className = 'ed-box';
+        box.innerHTML = `
+            <select class="ed-type" aria-label="근태 종류">${(TYPE_OPTIONS.some(([val]) => val === v.type) ? TYPE_OPTIONS : [...TYPE_OPTIONS, [v.type, v.type]]).map(([val, t]) => `<option value="${escapeHtml(val)}" ${val === v.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
+            <div class="ed-times"><input class="ed-in" value="${escapeHtml(v.ci)}" placeholder="시무" inputmode="numeric" maxlength="5" aria-label="시무"><span>~</span><input class="ed-out" value="${escapeHtml(v.co)}" placeholder="종무" inputmode="numeric" maxlength="5" aria-label="종무"></div>
+            <input class="ed-note" value="${escapeHtml(v.note)}" placeholder="메모" maxlength="100" aria-label="메모">
+            <div class="ed-actions"><button type="button" class="ed-ok">저장</button>${v.has ? '<button type="button" class="ed-del">지우기</button>' : ''}<button type="button" class="ed-cancel" aria-label="취소">✕</button></div>
+            <div class="ed-msg"></div>`;
+        dayDiv.appendChild(box);
+        // 칸 안의 빈 곳·단추를 눌러도 입력칸에서 포커스가 빠지지 않게(빠지면 "밖을 누름"으로 보고 저장함)
+        dayDiv.addEventListener('mousedown', (e) => { if (!e.target.closest('input, select')) e.preventDefault(); });
+        dayDiv.addEventListener('focusout', () => {
+            setTimeout(() => { if (editDate === dateStr && !dayDiv.contains(document.activeElement)) finishEdit(false); }, 0);
+        });
+        dayDiv.addEventListener('keydown', (e) => {
+            if (e.isComposing) return;
+            if (e.key === 'Enter') { e.preventDefault(); finishEdit(true); }
+            else if (e.key === 'Escape') { e.preventDefault(); stopEdit(); }
+        });
+        box.querySelector('.ed-ok').onclick = (e) => { e.stopPropagation(); finishEdit(true); };
+        box.querySelector('.ed-cancel').onclick = (e) => { e.stopPropagation(); stopEdit(); };
+        const del = box.querySelector('.ed-del');
+        if (del) del.onclick = (e) => {
+            e.stopPropagation();
+            if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = '한 번 더 누르면 지움'; return; }
+            const ds = editDate; editDate = null;
+            data[ds] = { _deleted: true, updatedAt: Date.now() };   // 지운 표시(다른 기기에도 지워지게)
+            saveData(ds);
+        };
+    }
+    function startEdit(dateStr) {
+        if (editDate === dateStr) return;
+        if (editDate) finishEdit(false);
+        if (editDate) return;   // 앞 칸 시각이 잘못돼 저장 못 했으면 그 칸에 머문다
+        editDate = dateStr;
+        renderNow();
+        const inp = calendarBody.querySelector('.day-cell.editing .ed-in');
+        if (inp) { inp.focus(); inp.select(); }
+    }
+    function stopEdit() { editDate = null; editInit = null; renderNow(); }
+    function finishEdit(force) {
+        const cell = calendarBody.querySelector('.day-cell.editing');
+        if (!editDate || !cell) { editDate = null; return; }
+        const t = cell.querySelector('.ed-type').value, ciRaw = cell.querySelector('.ed-in').value.trim(), coRaw = cell.querySelector('.ed-out').value.trim(), note = cell.querySelector('.ed-note').value.trim();
+        const dirty = t !== editInit.type || ciRaw !== editInit.ci || coRaw !== editInit.co || note !== editInit.note.trim();
+        if (!dirty && !force) { stopEdit(); return; }
+        const ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
+        if ((ciRaw && ci === 'INVALID') || (coRaw && co === 'INVALID')) {
+            cell.querySelector('.ed-msg').textContent = '시각은 0900 또는 09:00처럼 적어 주세요.';
+            const bad = (ciRaw && ci === 'INVALID') ? cell.querySelector('.ed-in') : cell.querySelector('.ed-out');
+            bad.classList.add('bad'); bad.focus(); bad.select();
+            return;
         }
-
-        inputType.value = entry.type || '';
-        inputNote.value = entry.note || '';
-        editModal.style.display = 'flex';
+        const ds = editDate; editDate = null; editInit = null;
+        if (!t && !ci && !co && !note) {   // 모두 비우면 지운 것으로
+            if (data[ds] && !data[ds]._deleted) { data[ds] = { _deleted: true, updatedAt: Date.now() }; saveData(ds); }
+            else renderNow();
+            return;
+        }
+        if (!data[ds] || data[ds]._deleted) data[ds] = {};   // 지운 뒤 다시 넣기
+        delete data[ds].ackSeconds;   // 여기서 직접 고치면 보내온 인정 시간을 버리고 다시 계산한다
+        Object.assign(data[ds], { type: t, clockIn: ci, clockOut: co, note, updatedAt: Date.now() });
+        saveData(ds);
     }
 
     // --- Action Handlers ---
@@ -685,52 +759,6 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             console.error('로그아웃 오류:', err);
         }
-    };
-
-    modalCancelBtn.onclick = () => { editModal.style.display = 'none'; };
-    
-    modalDeleteBtn.addEventListener('click', () => {
-        if (!selectedDateStr) return;
-        
-        if (confirm(`${selectedDateStr}의 모든 기록을 삭제하시겠습니까?`)) {
-            // Tombstone 패턴: 실제 삭제 대신 삭제 마커를 남김
-            data[selectedDateStr] = { 
-                _deleted: true, 
-                updatedAt: Date.now() 
-            };
-            
-            saveData(selectedDateStr); // Firebase에 tombstone을 즉시 동기화
-            editModal.style.display = 'none';
-        }
-    });
-
-    modalSaveBtn.onclick = () => {
-        const ci = normalizeTime(inputClockIn.value);
-        const co = normalizeTime(inputClockOut.value);
-
-        if ((inputClockIn.value && ci === "INVALID") || (inputClockOut.value && co === "INVALID")) {
-            alert("시간 형식이 올바르지 않습니다. (예: 09:00 또는 0900)");
-            return;
-        }
-
-        // 새 데이터 저장 시 tombstone 초기화 (삭제 후 재추가 지원)
-        if (!data[selectedDateStr] || data[selectedDateStr]._deleted) {
-            data[selectedDateStr] = {};
-        }
-        delete data[selectedDateStr].ackSeconds; // 여기서 직접 고치면 보내온 인정 시간을 버리고 다시 계산한다
-        data[selectedDateStr].type = inputType.value;
-        data[selectedDateStr].clockIn = ci;
-        data[selectedDateStr].clockOut = co;
-        data[selectedDateStr].note = inputNote.value;
-        data[selectedDateStr].updatedAt = Date.now(); // 수정 시간 기록
-        
-        if (!inputType.value && !ci && !co && !inputNote.value) {
-            delete data[selectedDateStr];
-            // 삭제 로직은 별도의 삭제 버튼에서 처리하지만, 여기서도 삭제 처리 시 클라우드 반영 필요할 수 있음
-        }
-
-        saveData(selectedDateStr); // 변경된 날짜만 동기화
-        editModal.style.display = 'none';
     };
 
     // targetDateStr이 인자로 오면 해당 날짜만 부분 업데이트, 없으면 전체 데이터 업로드

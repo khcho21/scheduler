@@ -15,7 +15,7 @@
             root.setAttribute('data-theme-pref', pref);
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=15">
+    <link rel="stylesheet" href="style.css?v=16">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0b8561">
     <link rel="apple-touch-icon" href="icon.png">
@@ -78,7 +78,7 @@
             <div class="page-head">
                 <div>
                     <h2 class="page-title" id="calendar-title">2026년 3월</h2>
-                    <p class="page-desc">평일 근무시간과 휴가를 기록합니다. 날짜를 누르면 입력할 수 있습니다.</p>
+                    <p class="page-desc">평일 근무시간과 휴가를 기록합니다. 날짜 칸을 누르면 그 자리에서 바로 고칩니다(Enter 저장, Esc 취소).</p>
                 </div>
                 <div class="month-nav">
                     <button class="btn btn-secondary btn-icon" id="prev-month" type="button" aria-label="이전 달">
@@ -203,49 +203,7 @@
         </div>
     </div>
 
-    <!-- 날짜 입력 창 -->
-    <div id="edit-modal" class="modal-overlay">
-        <div class="modal">
-            <div class="modal-head">
-                <h3 id="modal-date">2026-03-13</h3>
-            </div>
-            <div class="form-group">
-                <label class="form-label" for="input-type">근태 종류</label>
-                <select id="input-type" class="form-input">
-                    <option value="">정상근무</option>
-                    <option value="출장">출장</option>
-                    <option value="휴가">휴가</option>
-                    <option value="반차">반차(4h)</option>
-                    <option value="공가">공가</option>
-                    <option value="병가">병가</option>
-                    <option value="봉사">봉사(4.5h)</option>
-                    <option value="휴일">휴일</option>
-                    <option value="최소근로">최소근로</option>
-                </select>
-            </div>
-            <div class="grid-2">
-                <div class="form-group">
-                    <label class="form-label" for="input-clock-in">시무 (예: 09:00)</label>
-                    <input class="form-input" type="text" id="input-clock-in" placeholder="HH:mm" maxlength="5">
-                </div>
-                <div class="form-group">
-                    <label class="form-label" for="input-clock-out">종무 (예: 22:00)</label>
-                    <input class="form-input" type="text" id="input-clock-out" placeholder="HH:mm" maxlength="5">
-                </div>
-            </div>
-            <div class="form-group">
-                <label class="form-label" for="input-note">계획·메모</label>
-                <input class="form-input" type="text" id="input-note" placeholder="예: 오전 휴가, 재택근무 등">
-            </div>
-            <div class="modal-actions">
-                <button class="btn btn-danger mr-auto" id="modal-delete" type="button">삭제</button>
-                <button class="btn btn-secondary" id="modal-cancel" type="button">취소</button>
-                <button class="btn btn-primary" id="modal-save" type="button">저장</button>
-            </div>
-        </div>
-    </div>
-
     <script src="holidays.js"></script>
-    <script src="app.js?v=14"></script>
+    <script src="app.js?v=16"></script>
 </body>
 </html>

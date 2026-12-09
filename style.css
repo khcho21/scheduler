@@ -351,3 +351,30 @@ select.form-input { appearance: auto; }
   .legend-work { display: none !important; }
   .modal { padding: 1.15rem 1.1rem; }
 }
+
+/* 2026-12-09 달력 칸에서 바로 입력 (팝업 대신) */
+.day-cell.editing { cursor: default; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--bg-surface); }
+.day-cell.editing:hover { background: var(--bg-surface); }
+.ed-box { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.ed-box select, .ed-box input {
+  width: 100%; min-width: 0; padding: 0.28rem 0.4rem; font: inherit; font-size: 0.82rem;
+  border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-input); color: var(--text-primary);
+}
+.ed-box select:focus, .ed-box input:focus { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 2px var(--accent-soft); }
+.ed-box input.bad { border-color: var(--danger); }
+.ed-times { display: flex; align-items: center; gap: 0.2rem; }
+.ed-times span { color: var(--text-muted); font-size: 0.8rem; }
+.ed-times input { text-align: center; font-variant-numeric: tabular-nums; }
+.ed-actions { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+.ed-actions button { border: 1px solid var(--border-strong); background: var(--bg-surface); color: var(--text-secondary); border-radius: 7px; padding: 0.15rem 0.5rem; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
+.ed-actions .ed-ok { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ed-actions .ed-del { color: var(--danger-text); border-color: var(--danger-border); }
+.ed-actions .ed-cancel { margin-left: auto; }
+.ed-msg { font-size: 0.72rem; color: var(--danger-text); }
+.ed-msg:empty { display: none; }
+@media (max-width: 560px) {
+  .day-cell.ed-row { grid-column: 1 / -1; padding: 0.6rem; }   /* 휴대폰: 고치는 칸은 그 주 아래 한 줄 전체로 */
+  .day-cell.edit-src { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .ed-box select, .ed-box input { font-size: 16px; padding: 0.45rem 0.55rem; }   /* 16px 아래면 아이폰이 화면을 확대함 */
+  .ed-actions button { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+}
