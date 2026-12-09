@@ -462,3 +462,11 @@ select.form-input { appearance: auto; }
 .ch-line select { flex: 1 1 auto; min-width: 4.5rem; width: auto; padding-left: 0.35rem; padding-right: 0.35rem; }
 .ch-del { flex: 0 0 auto; width: 2rem; height: 2rem; border: 1px solid var(--border-strong); background: var(--bg-surface); color: var(--danger-text); border-radius: 8px; cursor: pointer; font-size: 0.85rem; }
 .ch-next { font-size: 0.78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* 2026-12-09 옆 날짜 자동 맞춤 알림(되돌리기 단추 포함) */
+.toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translate(-50%, 140%); z-index: 300; max-width: min(92vw, 520px);
+  display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0.9rem; border-radius: 12px;
+  background: var(--text-primary); color: var(--bg-surface); font-size: 0.88rem; font-weight: 600; line-height: 1.4;
+  box-shadow: var(--shadow-lg); opacity: 0; transition: transform 0.25s ease, opacity 0.25s ease; pointer-events: none; }
+.toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.toast button { flex: 0 0 auto; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 8px; padding: 0.25rem 0.6rem; font-weight: 700; font-size: 0.82rem; cursor: pointer; }

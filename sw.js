@@ -1,9 +1,9 @@
-const CACHE_NAME = 'scheduler-v37'; // 버전을 올려 강제 갱신
+const CACHE_NAME = 'scheduler-v39'; // 버전을 올려 강제 갱신
 const ASSETS = [
     './',
     './index.html',
-    './style.css?v=37',
-    './app.js?v=37',
+    './style.css?v=39',
+    './app.js?v=39',
     './holidays.js',
     './firebase-app-compat.js',
     './firebase-auth-compat.js',

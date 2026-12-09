@@ -696,8 +696,9 @@ document.addEventListener('DOMContentLoaded', () => {
             e.stopPropagation();
             if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = '한 번 더 누르면 지움'; return; }
             const ds = editDate; editDate = null;
+            const beforeType = typeOfDay(ds);
             data[ds] = { _deleted: true, updatedAt: Date.now() };   // 지운 표시(다른 기기에도 지워지게)
-            saveData(ds);
+            commitDay(ds, beforeType);
         };
     }
     // --- 넓은 화면: 모든 칸에 입력칸이 늘 보임 (2026-12-09, 사용자: "눌러야 보이는데 그냥 직접 입력이 가능하도록") ---
@@ -729,32 +730,114 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return parseHM(s);
     }
-    function typeOfDay(ds) {   // 그날의 근태. 기록이 없는 공휴일은 '휴일'로 본다(엑셀에서는 휴일로 적는 날)
+    function typeOfDay(ds, ov) {   // 그날의 근태. 기록이 없는 공휴일은 '휴일'로 본다(엑셀에서는 휴일로 적는 날). ov: {날짜: 근태}로 일부 날짜를 가정해 볼 수 있다
+        if (ov && Object.prototype.hasOwnProperty.call(ov, ds)) return ov[ds];
         const e = data[ds];
         if (e && !e._deleted) return e.type || '';
         return holidayName(ds) ? '휴일' : '';
     }
     function addDays(ds, n) { const dt = liveDate(ds); dt.setDate(dt.getDate() + n); return getLocalDateString(dt); }
-    function workDefaults(ds) {   // {in:'09:00', out:'22:00'} 또는 null(주말·공휴일·설정이 잘못된 경우)
+    function workDefaults(ds, ov) {   // {in:'09:00', out:'22:00'} 또는 null(주말·공휴일·설정이 잘못된 경우)
         const dow = liveDate(ds).getDay();
         if (dow < 1 || dow > 5 || holidayName(ds)) return null;
         const cfg = workCfg(), w = cfg.week[WORK_WEEK_KEYS[dow]];
         let inMin = parseHM(w.in);
         if (inMin == null) return null;
         if (dow >= 2) {   // 화~금: 전날 근태에 따른 출근 시각(월요일은 월요일 값 그대로)
-            const r = cfg.rules[typeOfDay(addDays(ds, -1))];
+            const r = cfg.rules[typeOfDay(addDays(ds, -1), ov)];
             const n = r ? parseHM(r.nextIn) : null;
             if (n != null) inMin = n;
         }
         let outSpec = w.out;
         if (dow <= 4) {   // 월~목: 다음 날 근태에 따른 퇴근 시각(금요일은 금요일 값 그대로)
-            const r = cfg.rules[typeOfDay(addDays(ds, 1))];
+            const r = cfg.rules[typeOfDay(addDays(ds, 1), ov)];
             if (r && parseOut(r.prevOut, inMin) != null) outSpec = r.prevOut;
         }
         const outMin = parseOut(outSpec, inMin);
         if (outMin == null || outMin >= 24 * 60) return null;
         const f = (min) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
         return { in: f(inMin), out: f(outMin) };
+    }
+
+    // --- 근태를 바꾸면 옆 날짜의 시각을 규칙대로 맞춘다 (2026-12-09 사용자 선택) ---
+    // 다음 날 시무(예: 출장 다음 날 11:00)와 전날 종무(예: 쉬는 날 전날 시무+4:00)가 바뀐다.
+    // 안전장치: 오늘 이후 날짜만, 기록이 있는 정상근무일만, 저장된 시각이 "바뀌기 전 기본값과 똑같을 때"만(직접 고친 시각은 그대로).
+    function adjustNeighbors(ds, oldType) {
+        const newType = typeOfDay(ds);
+        if (oldType === newType) return [];
+        const today = getLocalDateString(new Date());
+        const dow = liveDate(ds).getDay();
+        const targets = [];
+        if (dow >= 1 && dow <= 4) targets.push(addDays(ds, 1));    // 다음 날(화~금): 시무가 바뀜
+        if (dow >= 2 && dow <= 5) targets.push(addDays(ds, -1));   // 전날(월~목): 종무가 바뀜
+        const moved = [];
+        targets.forEach(n => {
+            if (n < today) return;
+            const rec = data[n];
+            if (!rec || rec._deleted || rec.type) return;
+            const oldDef = workDefaults(n, { [ds]: oldType }), newDef = workDefaults(n);
+            if (!oldDef || !newDef) return;
+            // 시무·종무를 따로 본다: 저장된 값이 바뀌기 전 기본값과 같은 쪽만 바꾸고, 직접 고친 쪽은 그대로 둔다
+            const ci = formatTimeForUI(rec.clockIn), co = formatTimeForUI(rec.clockOut);
+            const setIn = ci === oldDef.in && newDef.in !== oldDef.in, setOut = co === oldDef.out && newDef.out !== oldDef.out;
+            if (!setIn && !setOut) return;
+            const prev = JSON.stringify(rec);
+            delete rec.ackSeconds;   // 시각이 바뀌므로 인정 시간은 다시 계산
+            if (setIn) rec.clockIn = newDef.in + ':00';
+            if (setOut) rec.clockOut = newDef.out + ':00';
+            rec.updatedAt = Date.now();
+            moved.push({ ds: n, prev, oldIn: ci, oldOut: co, in: setIn ? newDef.in : ci, out: setOut ? newDef.out : co });
+        });
+        return moved;
+    }
+    // 이미 저장된 오늘 이후의 정상근무일 중, 시각이 "이웃 날 규칙이 없을 때의 기본값" 그대로인 쪽을 규칙대로 바꾼다(설정의 [저장된 날 맞추기]).
+    // 예: 출장 다음 날이 이미 09:00~19:00으로 저장돼 있으면 시무 09:00만 11:00으로(종무 19:00은 직접 고친 값이라 그대로).
+    function resyncPlan() {
+        const today = getLocalDateString(new Date());
+        const plan = [];
+        Object.keys(data).sort().forEach(ds => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(ds) || ds < today) return;
+            const rec = data[ds];
+            if (!rec || rec._deleted || rec.type) return;
+            const base = workDefaults(ds, { [addDays(ds, -1)]: '', [addDays(ds, 1)]: '' }), cur = workDefaults(ds);
+            if (!base || !cur) return;
+            const ci = formatTimeForUI(rec.clockIn), co = formatTimeForUI(rec.clockOut);
+            const setIn = ci === base.in && cur.in !== base.in, setOut = co === base.out && cur.out !== base.out;
+            if (setIn || setOut) plan.push({ ds, oldIn: ci, oldOut: co, in: setIn ? cur.in : ci, out: setOut ? cur.out : co });
+        });
+        return plan;
+    }
+    function pushDayToServer(ds) {
+        if (isSyncEnabled && window.firebase && currentUser) {
+            try { firebase.database().ref('users/' + currentUser.uid).child(ds).set(data[ds]).catch(err => console.error('동기화 실패:', err)); }
+            catch (err) { console.error('Firebase 접근 오류:', err); }
+        }
+    }
+    let toastTimer = null;
+    function showToast(text, actionLabel, onAction) {
+        let el = document.getElementById('app-toast');
+        if (!el) { el = document.createElement('div'); el.id = 'app-toast'; el.className = 'toast'; document.body.appendChild(el); }
+        el.innerHTML = `<span></span>${actionLabel ? '<button type="button">' + escapeHtml(actionLabel) + '</button>' : ''}`;
+        el.firstChild.textContent = text;
+        const hide = () => { el.classList.remove('show'); };
+        const b = el.querySelector('button');
+        if (b) b.onclick = () => { try { onAction(); } finally { hide(); } };
+        el.classList.add('show');
+        clearTimeout(toastTimer); toastTimer = setTimeout(hide, 9000);
+    }
+    function commitDay(ds, beforeType) {   // data[ds]에 새 값을 넣은 뒤 부른다: 옆 날짜를 맞추고 저장하고 알려 준다
+        const moved = adjustNeighbors(ds, beforeType);
+        saveData(ds);
+        if (!moved.length) return;
+        moved.forEach(m => pushDayToServer(m.ds));
+        const md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+        const parts = moved.map(m => `${md(m.ds)} ` + [m.oldIn !== m.in ? `시무 ${m.oldIn}→${m.in}` : '', m.oldOut !== m.out ? `종무 ${m.oldOut}→${m.out}` : ''].filter(Boolean).join(' '));
+        showToast('옆 날짜를 규칙대로 맞췄습니다: ' + parts.join(', '), '되돌리기', () => {
+            moved.forEach(m => { data[m.ds] = JSON.parse(m.prev); });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+            moved.forEach(m => pushDayToServer(m.ds));
+            render();
+        });
     }
     // 이 근태는 시무·종무를 빈칸으로 보이고 인정 시간만 보인다(2026-12-09 사용자 요청).
     // 저장된 시각은 지우지 않는다(엑셀에서 보내온 시각이라 지우면 엑셀과 다시 주고받게 됨).
@@ -822,6 +905,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         cell._done = true;
+        const beforeType = typeOfDay(ds);
         if (!t && !ci && !co && !note) {   // 모두 비우면 지운 것으로
             if (data[ds] && !data[ds]._deleted) data[ds] = { _deleted: true, updatedAt: Date.now() };
             else { refreshLive(cell); return; }
@@ -830,7 +914,7 @@ document.addEventListener('DOMContentLoaded', () => {
             delete data[ds].ackSeconds;   // 여기서 직접 고치면 보내온 인정 시간을 버리고 다시 계산한다
             Object.assign(data[ds], { type: t, clockIn: ci, clockOut: co, note, updatedAt: Date.now() });
         }
-        saveData(ds);   // 다른 칸에 입력 중이면 전체 다시 그리기는 미뤄진다
+        commitDay(ds, beforeType);   // 근태가 바뀌었으면 옆 날짜 시각도 맞춘다. 다른 칸에 입력 중이면 전체 다시 그리기는 미뤄진다
         refreshLive(cell);
     }
     // 저장한 칸만 새로 그린다. 그 칸 안에 커서가 있으면(Enter) 커서를 빼고 전체를 다시 그린다.
@@ -896,15 +980,16 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         const ds = editDate; editDate = null; editInit = null;
+        const beforeType = typeOfDay(ds);
         if (!t && !ci && !co && !note) {   // 모두 비우면 지운 것으로
-            if (data[ds] && !data[ds]._deleted) { data[ds] = { _deleted: true, updatedAt: Date.now() }; saveData(ds); }
+            if (data[ds] && !data[ds]._deleted) { data[ds] = { _deleted: true, updatedAt: Date.now() }; commitDay(ds, beforeType); }
             else renderNow();
             return;
         }
         if (!data[ds] || data[ds]._deleted) data[ds] = {};   // 지운 뒤 다시 넣기
         delete data[ds].ackSeconds;   // 여기서 직접 고치면 보내온 인정 시간을 버리고 다시 계산한다
         Object.assign(data[ds], { type: t, clockIn: ci, clockOut: co, note, updatedAt: Date.now() });
-        saveData(ds);
+        commitDay(ds, beforeType);
     }
 
     // --- Action Handlers ---
@@ -1163,8 +1248,45 @@ document.addEventListener('DOMContentLoaded', () => {
         showBulkMsg(`${n}일에 기본값을 저장했습니다.`, true);
     };
 
+    // --- 저장된 날 규칙대로 맞추기 ---
+    const resyncMsg = document.getElementById('resync-msg');
+    const btnResync = document.getElementById('btn-resync');
+    let resyncArmed = null;
+    const showResyncMsg = (text, ok) => { resyncMsg.textContent = text; resyncMsg.className = 'form-msg ' + (ok ? 'success' : 'error'); resyncMsg.style.display = text ? 'block' : 'none'; };
+    const resetResync = () => { resyncArmed = null; btnResync.textContent = '저장된 날 맞추기'; };
+    const mdLabel = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+    const planLabel = (p) => `${mdLabel(p.ds)} ` + [p.oldIn !== p.in ? `시무 ${p.oldIn}→${p.in}` : '', p.oldOut !== p.out ? `종무 ${p.oldOut}→${p.out}` : ''].filter(Boolean).join(' ');
+    btnResync.onclick = (e) => {
+        if (e) e.preventDefault();
+        if (!resyncArmed) {
+            const plan = resyncPlan();
+            if (!plan.length) { showResyncMsg('바꿀 날이 없습니다. 오늘 이후 저장된 날은 모두 규칙에 맞거나 직접 고친 시각입니다.', true); return; }
+            resyncArmed = plan;
+            btnResync.textContent = `${plan.length}일 맞추기 확인`;
+            showResyncMsg(`${plan.length}일을 바꿉니다: ` + plan.slice(0, 8).map(planLabel).join(', ') + (plan.length > 8 ? ` 외 ${plan.length - 8}일` : '') + '. 맞으면 단추를 한 번 더 누르세요.', true);
+            return;
+        }
+        const now = Date.now(), upd = {};
+        resyncArmed.forEach(p => {
+            const rec = data[p.ds];
+            delete rec.ackSeconds;   // 시각이 바뀌므로 인정 시간은 다시 계산
+            rec.clockIn = p.in + ':00'; rec.clockOut = p.out + ':00'; rec.updatedAt = now;
+            upd[p.ds] = rec;
+        });
+        const n = resyncArmed.length;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        if (isSyncEnabled && window.firebase && currentUser) {
+            try { firebase.database().ref('users/' + currentUser.uid).update(upd).catch(err => console.error('맞추기 동기화 실패:', err)); }
+            catch (err) { console.error('Firebase 접근 오류:', err); }
+        }
+        resetResync();
+        render();
+        showResyncMsg(`${n}일을 규칙대로 맞췄습니다.`, true);
+    };
+
     syncSettingsBtn.onclick = () => {
         updateAuthUI(currentUser);
+        resetResync(); showResyncMsg('');
         inputVacationBudget.value = data._config.vacationBudget || '';
         const r = resetMD();
         selResetMonth.value = String(r.m);
