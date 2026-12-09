@@ -505,12 +505,10 @@ document.addEventListener('DOMContentLoaded', () => {
         
         dayDiv.innerHTML = `<div class="day-num">${date.getDate()}</div>`;
 
-        // 공휴일 표시 (빨간 날)
-        const dayHolidays = holidays[year] || {};
-        if (dayHolidays[dateStr]) {
-            dayDiv.classList.add('holiday-text');
-            dayDiv.innerHTML += `<div class="holiday-name">${dayHolidays[dateStr]}</div>`;
-        }
+        // 공휴일: 칸은 빨간 바탕. 이름은 따로 줄을 만들지 않고, 기록이 없는 날은 근태 '휴일' + 메모에 공휴일 이름으로 보여 준다
+        // (달력 데이터에서 가져오는 값이라 저장하지 않는다. 2026-12-09 사용자)
+        const holName = holidayName(dateStr);
+        if (holName) dayDiv.classList.add('holiday-text');
 
         if (isLive()) { fillLiveCell(dayDiv, dateStr); return dayDiv; }
 
@@ -528,16 +526,19 @@ document.addEventListener('DOMContentLoaded', () => {
             if (entry.type) {
                 dayDiv.innerHTML += `<div class="entry-badge badge-type">${escapeHtml(entry.type)}</div>`;
             }
-            if (entry.clockIn && entry.clockIn !== "INVALID") {
+            if (entry.clockIn && entry.clockIn !== "INVALID" && !isNoTime(entry.type || '')) {
                 dayDiv.innerHTML += `<div class="entry-badge badge-work">${formatTimeForUI(entry.clockIn)}~${formatTimeForUI(entry.clockOut)}</div>`;
-            } else if (entry.note) {
-                 dayDiv.innerHTML += `<div class="entry-badge badge-note" title="${escapeHtml(entry.note)}">${escapeHtml(entry.note)}</div>`;
+            } else if (entry.note || holName) {
+                 const shown = entry.note || holName;
+                 dayDiv.innerHTML += `<div class="entry-badge badge-note" title="${escapeHtml(shown)}">${escapeHtml(shown)}</div>`;
             }
             if (ackTime > 0) {
                 const h = Math.floor(ackTime / 3600);
                 const m = Math.floor((ackTime % 3600) / 60);
                 dayDiv.innerHTML += `<div class="ack-time"><span class="ack-label">인정 </span><b>${h}h ${m}m</b></div>`;
             }
+        } else if (holName) {   // 기록 없는 공휴일(눌러서 여는 좁은 화면)
+            dayDiv.innerHTML += `<div class="entry-badge badge-type">휴일</div><div class="entry-badge badge-note" title="${escapeHtml(holName)}">${escapeHtml(holName)}</div>`;
         }
 
         dayDiv.onclick = () => startEdit(dateStr);
@@ -560,15 +561,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // 근태 목록은 FutureLink 엑셀(근무시간 시트)의 목록과 같게: 반차는 엑셀처럼 '휴가(4h)', '제외'도 있음 (2026-12-09)
     const TYPE_OPTIONS = [['', '정상근무'], ['출장', '출장'], ['휴가', '휴가'], ['휴가(4h)', '휴가(4h) 반차'], ['공가', '공가'], ['병가', '병가'], ['봉사', '봉사(4.5h)'], ['휴일', '휴일'], ['최소근로', '최소근로'], ['제외', '제외']];
+    function holidayName(dateStr) {
+        const y = Number(dateStr.slice(0, 4));
+        return (holidays[y] && holidays[y][dateStr]) || '';
+    }
     function editValues(dateStr) {
         const entry = (data[dateStr] && !data[dateStr]._deleted) ? data[dateStr] : {};
+        const hol = (data[dateStr] && !data[dateStr]._deleted) ? '' : holidayName(dateStr);
+        if (hol) return { type: '휴일', ci: '', co: '', note: hol, has: false, auto: true };   // 기록 없는 공휴일은 휴일+이름으로(저장 안 한 값)
+        const autoNote = (data[dateStr] && !data[dateStr]._deleted && !entry.note) ? holidayName(dateStr) : '';   // 기록은 있는데 메모가 빈 공휴일: 이름만 메모에 보여 줌
         const [y, m, d] = dateStr.split('-').map(Number);
         const dow = new Date(y, m - 1, d).getDay();
         const isHoliday = holidays[y] && holidays[y][dateStr];
         let ci = formatTimeForUI(entry.clockIn), co = formatTimeForUI(entry.clockOut);
         // 기록이 없고 공휴일이 아닌 평일이면 요일별 기본 시각을 미리 넣어 둔다(근태 종류가 있는 날은 넣지 않음)
         if (!entry.clockIn && !entry.clockOut && !entry.type && !isHoliday && DEFAULT_HOURS[dow]) { ci = DEFAULT_HOURS[dow].in; co = DEFAULT_HOURS[dow].out; }
-        return { type: entry.type || '', ci, co, note: entry.note || '', has: !!(data[dateStr] && !data[dateStr]._deleted) };
+        return { type: entry.type || '', ci, co, note: entry.note || autoNote, has: !!(data[dateStr] && !data[dateStr]._deleted), auto: !!autoNote };
     }
     function fillEditCell(dayDiv, dateStr) {
         const v = editValues(dateStr); editInit = v;
@@ -613,25 +621,41 @@ document.addEventListener('DOMContentLoaded', () => {
         if (holidays[y] && holidays[y][dateStr]) return null;
         return DEFAULT_HOURS[new Date(y, m - 1, d).getDay()] || null;
     }
+    // 이 근태는 시무·종무를 빈칸으로 보이고 인정 시간만 보인다(2026-12-09 사용자 요청).
+    // 저장된 시각은 지우지 않는다(엑셀에서 보내온 시각이라 지우면 엑셀과 다시 주고받게 됨).
+    const NO_TIME_TYPES = ['최소근로', '휴가(4h)', '반차', '휴가', '공가', '휴일', '병가', '봉사', '봉사(4.5h)'];
+    const isNoTime = (t) => NO_TIME_TYPES.includes(t);
+    function setNoTime(cell, on) {
+        cell.classList.toggle('notime', on);
+        cell.querySelectorAll('.ed-in, .ed-out').forEach(i => { i.disabled = on; });
+    }
     function fillLiveCell(dayDiv, dateStr) {
         const entry = (data[dateStr] && !data[dateStr]._deleted) ? data[dateStr] : null;
-        const v = { type: (entry && entry.type) || '', ci: entry ? formatTimeForUI(entry.clockIn) : '', co: entry ? formatTimeForUI(entry.clockOut) : '', note: (entry && entry.note) || '' };
+        const hol = entry ? '' : holidayName(dateStr);   // 기록 없는 공휴일: 휴일 + 메모에 공휴일 이름(저장하지 않은 표시값)
+        const v = hol ? { type: '휴일', ci: '', co: '', note: hol, auto: true }
+            : { type: (entry && entry.type) || '', ci: entry ? formatTimeForUI(entry.clockIn) : '', co: entry ? formatTimeForUI(entry.clockOut) : '', note: (entry && entry.note) || '' };
+        // 공휴일에 기록이 있어도(예: 엑셀에서 온 휴일) 메모가 비어 있으면 공휴일 이름을 메모에 보여 준다(저장하지 않은 표시값)
+        if (entry && !v.note && holidayName(dateStr)) { v.note = holidayName(dateStr); v.auto = true; }
         const def = defaultHoursFor(dateStr);
         dayDiv.classList.add('live');
         if (entry) dayDiv.classList.add('has-entry');
         dayDiv.dataset.date = dateStr;
         dayDiv._init = v;
         const opts = TYPE_OPTIONS.some(([val]) => val === v.type) ? TYPE_OPTIONS : [...TYPE_OPTIONS, [v.type, v.type]];
+        // 순서: 근태 → 시무~종무 → 인정 시간 → 메모(맨 아래). 인정 시간이 없는 칸도 한 줄을 비워 둬 메모 줄이 칸마다 맞는다(2026-12-09 사용자)
+        const ackEntry = entry || (hol ? { type: '휴일' } : null);
+        const ack = ackEntry ? calculateAcknowledgedTime(dateStr, ackEntry) : 0;
+        const ackHtml = (ack > 0 || (ackEntry && isNoTime(v.type))) ? `<span class="ack-label">인정 </span><b>${Math.floor(ack / 3600)}h ${Math.floor((ack % 3600) / 60)}m</b>` : '';
         const box = document.createElement('div');
         box.className = 'ed-box';
         box.innerHTML = `
             <select class="ed-type${v.type ? ' filled' : ''}" aria-label="${dateStr} 근태 종류">${opts.map(([val, t]) => `<option value="${escapeHtml(val)}" ${val === v.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
             <div class="ed-times"><input class="ed-in${v.ci ? ' filled' : ''}" value="${escapeHtml(v.ci)}" placeholder="${def ? def.in : '시무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 시무"><span>~</span><input class="ed-out${v.co ? ' filled' : ''}" value="${escapeHtml(v.co)}" placeholder="${def ? def.out : '종무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 종무"></div>
+            <div class="ack-time">${ackHtml}</div>
             <input class="ed-note${v.note ? ' filled' : ''}" value="${escapeHtml(v.note)}" placeholder="메모" maxlength="100" aria-label="${dateStr} 메모" title="${escapeHtml(v.note)}">
             <div class="ed-msg"></div>`;
         dayDiv.appendChild(box);
-        const ack = entry ? calculateAcknowledgedTime(dateStr, entry) : 0;
-        if (ack > 0) dayDiv.insertAdjacentHTML('beforeend', `<div class="ack-time"><span class="ack-label">인정 </span><b>${Math.floor(ack / 3600)}h ${Math.floor((ack % 3600) / 60)}m</b></div>`);
+        setNoTime(dayDiv, isNoTime(v.type));
     }
     function liveDate(ds) { const [y, m, d] = ds.split('-').map(Number); return new Date(y, m - 1, d); }
     function commitLive(cell, force) {
@@ -640,7 +664,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const t = cell.querySelector('.ed-type').value, note = cell.querySelector('.ed-note').value.trim();
         let ciRaw = cell.querySelector('.ed-in').value.trim(), coRaw = cell.querySelector('.ed-out').value.trim();
         const dirty = t !== init.type || ciRaw !== init.ci || coRaw !== init.co || note !== init.note.trim();
-        if (!dirty && !force) return;
+        if (!dirty && (!force || init.auto)) return;   // 안 고친 공휴일은 Enter로도 저장하지 않는다
+        if (isNoTime(t)) {   // 시각 칸은 빈칸으로 보이기만 하고, 저장된 시각은 그대로 둔다
+            const cur = (data[ds] && !data[ds]._deleted) ? data[ds] : {};
+            ciRaw = formatTimeForUI(cur.clockIn); coRaw = formatTimeForUI(cur.clockOut);
+        }
         // 시각을 한쪽만 적었으면 다른 쪽은 회색으로 보이던 기본 시각으로, Enter로 빈 평일을 저장하면 둘 다 기본 시각으로
         const def = t ? null : defaultHoursFor(ds);
         if (def) {
@@ -697,6 +725,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!cell) return;
         e.target.classList.remove('bad');
         e.target.classList.toggle('filled', !!e.target.value);
+        if (e.target.matches('.ed-type')) setNoTime(cell, isNoTime(e.target.value));
         cell.querySelector('.ed-msg').textContent = '';
     });
     if (window.matchMedia) window.matchMedia('(max-width: 760px)').addEventListener('change', () => { editDate = null; editInit = null; renderNow(); });
@@ -716,7 +745,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!editDate || !cell) { editDate = null; return; }
         const t = cell.querySelector('.ed-type').value, ciRaw = cell.querySelector('.ed-in').value.trim(), coRaw = cell.querySelector('.ed-out').value.trim(), note = cell.querySelector('.ed-note').value.trim();
         const dirty = t !== editInit.type || ciRaw !== editInit.ci || coRaw !== editInit.co || note !== editInit.note.trim();
-        if (!dirty && !force) { stopEdit(); return; }
+        if (!dirty && (!force || editInit.auto)) { stopEdit(); return; }   // 안 고친 공휴일은 Enter로도 저장하지 않는다
         const ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
         if ((ciRaw && ci === 'INVALID') || (coRaw && co === 'INVALID')) {
             cell.querySelector('.ed-msg').textContent = '시각은 0900 또는 09:00처럼 적어 주세요.';
