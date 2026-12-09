@@ -27,6 +27,7 @@
   --accent: #0b8561;
   --accent-hover: #0a7d5a;
   --accent-soft: rgba(11, 133, 97, 0.10);
+  --accent-faint: rgba(11, 133, 97, 0.05);   /* 시무·종무·인정 칸: 메모칸 정도로 옅게 (2026-12-09 사용자) */
   --accent-border: rgba(11, 133, 97, 0.35);
   --accent-text: #087052;
   --on-accent: #ffffff;
@@ -75,6 +76,7 @@
   --accent: #2fbf8f;
   --accent-hover: #29a87e;
   --accent-soft: rgba(47, 191, 143, 0.14);
+  --accent-faint: rgba(47, 191, 143, 0.07);
   --accent-border: rgba(47, 191, 143, 0.40);
   --accent-text: #5fd9ad;
   --on-accent: #06281d;
@@ -291,6 +293,7 @@ select.form-input { appearance: auto; }
 .section-title { font-size: 0.95rem; font-weight: 700; margin-bottom: 0.6rem; }
 .form-msg { padding: 0.6rem 0.8rem; border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 600; background: var(--bg-sunken); overflow-wrap: anywhere; }
 .form-msg.success { background: var(--success-soft); color: var(--success-text); }
+.form-msg.error { background: var(--danger-soft); color: var(--danger-text); }
 
 .vac-list { max-height: 320px; overflow-y: auto; border-radius: var(--radius-md); background: var(--bg-sunken); padding: 0.35rem 0.9rem; }
 .vac-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0; border-bottom: 1px solid var(--border-color); font-size: 0.94rem; font-variant-numeric: tabular-nums; }
@@ -396,8 +399,8 @@ select.form-input { appearance: auto; }
 .live .ed-box input::placeholder { color: var(--text-muted); opacity: 0.55; font-weight: 500; }
 .live .ed-box .filled { color: var(--text-primary); }
 .live .ed-box select.filled { background-color: var(--warning-soft); color: var(--warning-text); font-weight: 700; }
-.live .ed-times input.filled { background: var(--accent-soft); color: var(--accent-text); font-weight: 700; }
-.live .ed-box input.ed-note.filled { background: var(--bg-muted); color: var(--text-secondary); }
+/* 시무·종무·인정 시간·메모 칸은 값이 있을 때 같은 색(2026-12-09 사용자: 메모와 같은 색으로) */
+.live .ed-times input.filled, .live .ed-box input.ed-note.filled { background: var(--bg-muted); color: var(--text-secondary); font-weight: 600; }
 .live .ed-box select:hover, .live .ed-box input:hover { border-color: var(--border-strong); }
 .live .ed-box select:focus, .live .ed-box input:focus { background-color: var(--bg-input); color: var(--text-primary); }
 .live .ed-box input.bad { border-color: var(--danger); }
@@ -412,11 +415,13 @@ select.form-input { appearance: auto; }
 /* 인정 시간도 시무·종무처럼 박스로(2026-12-09 사용자). 입력칸과 같은 글자 크기·여백이라 높이가 같고, 값이 없으면 박스만 안 보이고 자리는 지킨다 */
 .live .ack-time {
   margin: 0; text-align: center; line-height: normal; white-space: nowrap;
-  font-size: 0.82rem; font-weight: 700; padding: 0.38rem 0.4rem;
+  font-size: 0.82rem; font-weight: 600; padding: 0.38rem 0.4rem;
   border: 1px solid transparent; border-radius: 7px;
-  background: var(--info-soft); color: var(--info-text);
+  background: var(--bg-muted); color: var(--text-secondary);   /* 메모 칸(.ed-note.filled)과 같은 색 */
 }
-.live .ack-time b { color: inherit; font-weight: 800; }
+.live .ack-time b { color: inherit; font-weight: inherit; }
+/* 넓은 화면은 시무~종무 칸이 초록이 아니라 메모와 같은 색이라 범례의 초록 점을 뺀다 */
+@media (min-width: 761px) { .legend-work { display: none !important; } }
 .live .ack-time:empty { background: transparent; }
 .live .ack-time:empty::before { content: '\00a0'; }
 .live .holiday-name { text-align: center; }

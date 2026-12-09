@@ -15,7 +15,7 @@
             root.setAttribute('data-theme-pref', pref);
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=24">
+    <link rel="stylesheet" href="style.css?v=29">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0b8561">
     <link rel="apple-touch-icon" href="icon.png">
@@ -109,7 +109,7 @@
                 <div class="stat-card">
                     <div class="stat-label">총 연차</div>
                     <div class="stat-value" id="vacation-total">0d</div>
-                    <div class="stat-desc">이월분 포함</div>
+                    <div class="stat-desc" id="vacation-total-desc">이월분 포함</div>
                 </div>
                 <button class="stat-card stat-card-link" id="btn-vacation-detail" type="button">
                     <div class="stat-label">잔여 휴가</div>
@@ -163,13 +163,26 @@
             </div>
 
             <div class="modal-section">
-                <div class="section-title">연간 휴가 (이월분 포함)</div>
-                <div class="input-row">
-                    <input class="form-input" type="number" id="input-vacation-budget" placeholder="예: 15" step="0.5">
-                    <span class="unit">일</span>
+                <div class="section-title">연차 설정</div>
+                <div class="form-group">
+                    <label class="form-label" for="input-vacation-budget">총 연차 (이월분 포함)</label>
+                    <div class="input-row">
+                        <input class="form-input" type="number" id="input-vacation-budget" placeholder="예: 15" step="0.5" min="0">
+                        <span class="unit">일</span>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="select-reset-month">리셋 일자 (매년 이 날부터 다시 셈)</label>
+                    <div class="input-row">
+                        <select class="form-input" id="select-reset-month" aria-label="리셋 월"></select>
+                        <select class="form-input" id="select-reset-day" aria-label="리셋 일"></select>
+                    </div>
+                </div>
+                <div id="vacation-setting-msg" class="form-msg" style="display: none;"></div>
+                <div class="modal-actions">
                     <button id="btn-vacation-save" class="btn btn-secondary" type="button">설정</button>
                 </div>
-                <p class="help-text">총 연차를 넣으면 잔여 휴가가 자동으로 계산됩니다.</p>
+                <p class="help-text">리셋 일자부터 쓴 휴가·반차만 세어 잔여 휴가를 계산합니다. 1월 1일이면 매년 1월부터 새로 셉니다. 휴대폰과 PC가 같은 값을 씁니다(로그인 시).</p>
             </div>
 
             <div class="modal-section">
@@ -204,6 +217,6 @@
     </div>
 
     <script src="holidays.js"></script>
-    <script src="app.js?v=24"></script>
+    <script src="app.js?v=29"></script>
 </body>
 </html>

@@ -389,6 +389,25 @@ document.addEventListener('DOMContentLoaded', () => {
         calculateVacationStats();
     }
 
+    // --- 연차 리셋 일자 (2026-12-09 사용자): 매년 이 날부터 새로 센다. 기본 1월 1일(예전 동작과 같음) ---
+    const pad2 = (n) => String(n).padStart(2, '0');
+    function resetMD() {
+        const c = data._config || {};
+        const m = Number(c.vacationResetMonth), d = Number(c.vacationResetDay);
+        return { m: (m >= 1 && m <= 12) ? m : 1, d: (d >= 1 && d <= 31) ? d : 1 };
+    }
+    function resetDateIn(year) {   // 그 해의 리셋 날짜(2월 30일 같은 날은 그 달 마지막 날로)
+        const { m, d } = resetMD();
+        return `${year}-${pad2(m)}-${pad2(Math.min(d, new Date(year, m, 0).getDate()))}`;
+    }
+    // 보고 있는 달의 끝 날짜까지 쓴 휴가를 세는 기간: 그 날 이전의 가장 가까운 리셋 일자부터 보는 달 끝까지
+    function vacationPeriod(year, month0) {
+        const end = `${year}-${pad2(month0 + 1)}-${pad2(new Date(year, month0 + 1, 0).getDate())}`;
+        let start = resetDateIn(year);
+        if (start > end) start = resetDateIn(year - 1);
+        return { start, end };
+    }
+
     function calculateVacationStats() {
         if (!vacationTotalEl || !vacationRemainingEl) return;
 
@@ -396,13 +415,16 @@ document.addEventListener('DOMContentLoaded', () => {
         let details = []; // 디버깅 상세 내역
         const currentYear = currentDate.getFullYear();
         const currentMonth = currentDate.getMonth(); // 0(1월) ~ 11(12월)
-        
+        const period = vacationPeriod(currentYear, currentMonth);
+        const descEl = document.getElementById('vacation-total-desc');
+        if (descEl) { const r = resetMD(); descEl.textContent = `이월분 포함 · 리셋 ${r.m}/${r.d}`; }
+
         Object.keys(data).forEach(dateStr => {
             if (dateStr.startsWith('_')) return;
-            
+
             const [y, m, d] = dateStr.split('-').map(Number);
-            // 같은 연도이면서, 1월부터 현재 조회 중인 월(m-1)까지만 합산
-            if (y === currentYear && (m - 1) <= currentMonth) {
+            // 리셋 일자부터 현재 조회 중인 달의 끝까지만 합산
+            if (dateStr >= period.start && dateStr <= period.end) {
                 const entry = data[dateStr];
                 if (entry._deleted) return; // tombstone 항목 건너뜀
                 const type = entry.type || '';
@@ -645,14 +667,14 @@ document.addEventListener('DOMContentLoaded', () => {
         // 순서: 근태 → 시무~종무 → 인정 시간 → 메모(맨 아래). 인정 시간이 없는 칸도 한 줄을 비워 둬 메모 줄이 칸마다 맞는다(2026-12-09 사용자)
         const ackEntry = entry || (hol ? { type: '휴일' } : null);
         const ack = ackEntry ? calculateAcknowledgedTime(dateStr, ackEntry) : 0;
-        const ackHtml = (ack > 0 || (ackEntry && isNoTime(v.type))) ? `<span class="ack-label">인정 </span><b>${Math.floor(ack / 3600)}h ${Math.floor((ack % 3600) / 60)}m</b>` : '';
+        const ackHtml = (ack > 0) ?`<b>${Math.floor(ack / 3600)}:${String(Math.floor((ack % 3600) / 60)).padStart(2, '0')}</b>` : '';   // 4h 0m이 아니라 4:00 꼴(사용자 요청)   // 넓은 화면은 '인정' 글자 없이 시간만(사용자 요청)
         const box = document.createElement('div');
         box.className = 'ed-box';
         box.innerHTML = `
             <select class="ed-type${v.type ? ' filled' : ''}" aria-label="${dateStr} 근태 종류">${opts.map(([val, t]) => `<option value="${escapeHtml(val)}" ${val === v.type ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select>
             <div class="ed-times"><input class="ed-in${v.ci ? ' filled' : ''}" value="${escapeHtml(v.ci)}" placeholder="${def ? def.in : '시무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 시무"><span>~</span><input class="ed-out${v.co ? ' filled' : ''}" value="${escapeHtml(v.co)}" placeholder="${def ? def.out : '종무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 종무"></div>
             <div class="ack-time">${ackHtml}</div>
-            <input class="ed-note${v.note ? ' filled' : ''}" value="${escapeHtml(v.note)}" placeholder="메모" maxlength="100" aria-label="${dateStr} 메모" title="${escapeHtml(v.note)}">
+            <input class="ed-note${v.note ? ' filled' : ''}" value="${escapeHtml(v.note)}" placeholder="" maxlength="100" aria-label="${dateStr} 메모" title="${escapeHtml(v.note)}">
             <div class="ed-msg"></div>`;
         dayDiv.appendChild(box);
         setNoTime(dayDiv, isNoTime(v.type));
@@ -768,29 +790,43 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- Action Handlers ---
 
     // Sync Handlers
+    // 리셋 일자 고르기(월·일) 목록
+    const selResetMonth = document.getElementById('select-reset-month');
+    const selResetDay = document.getElementById('select-reset-day');
+    const vacMsg = document.getElementById('vacation-setting-msg');
+    selResetMonth.innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}월</option>`).join('');
+    selResetDay.innerHTML = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}일</option>`).join('');
+    const showVacMsg = (text) => { vacMsg.textContent = text; vacMsg.className = 'form-msg error'; vacMsg.style.display = text ? 'block' : 'none'; };
+
     syncSettingsBtn.onclick = () => {
         updateAuthUI(currentUser);
         inputVacationBudget.value = data._config.vacationBudget || '';
+        const r = resetMD();
+        selResetMonth.value = String(r.m);
+        selResetDay.value = String(r.d);
+        showVacMsg('');
         syncModal.style.display = 'flex';
     };
 
     btnVacationSave.onclick = (e) => {
         if (e) e.preventDefault();
-        
+
         const val = inputVacationBudget.value ? inputVacationBudget.value.trim() : "";
         if (!val) {
-            alert("연차 일수를 입력해주세요.");
-            return;
-        }
-        
-        const budget = Number(val);
-        if (isNaN(budget)) {
-            alert("숫자로 올바르게 입력해주세요.");
+            showVacMsg("총 연차 일수를 입력해 주세요.");
             return;
         }
 
-        // 1. 내부 데이터 업데이트
+        const budget = Number(val);
+        if (isNaN(budget) || budget < 0) {
+            showVacMsg("연차 일수는 0 이상의 숫자로 적어 주세요.");
+            return;
+        }
+
+        // 1. 내부 데이터 업데이트 (총 연차 + 리셋 일자)
         data._config.vacationBudget = budget;
+        data._config.vacationResetMonth = Number(selResetMonth.value);
+        data._config.vacationResetDay = Number(selResetDay.value);
         data._config.updatedAt = Date.now();
         
         // 2. 우선적으로 화면 갱신 및 모달 닫기 (사용자 반응성)
@@ -809,8 +845,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 console.error('Firebase 접근 오류:', err);
             }
         }
-        
-        alert(`총 연차가 ${budget}일로 설정되었습니다.`);
     };
 
     syncModalClose.onclick = () => { syncModal.style.display = 'none'; };
@@ -819,17 +853,18 @@ document.addEventListener('DOMContentLoaded', () => {
     btnVacationDetail.onclick = () => {
         const currentYear = currentDate.getFullYear();
         const currentMonth = currentDate.getMonth(); // 0-based
-        vacationModalTitle.innerText = `${currentYear}년 ${currentMonth + 1}월까지 사용 내역`;
-        
+        const period = vacationPeriod(currentYear, currentMonth);
+        vacationModalTitle.innerText = `${currentYear}년 ${currentMonth + 1}월까지 사용 내역 (${period.start}부터)`;
+
         let html = '';
         let usedCount = 0;
         let details = [];
-        
+
         // 현재 로직과 동일하게 필터링하여 리스트 생성
         Object.keys(data).sort().forEach(dateStr => {
             if (dateStr.startsWith('_')) return;
             const [y, m, d] = dateStr.split('-').map(Number);
-            if (y === currentYear && (m-1) <= currentMonth) {
+            if (dateStr >= period.start && dateStr <= period.end) {
                 const entry = data[dateStr];
                 const type = entry.type || '';
                 if (type === '휴가') {
