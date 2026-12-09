@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scheduler-v39'; // 버전을 올려 강제 갱신
+const CACHE_NAME = 'scheduler-v40'; // 버전을 올려 강제 갱신
 const ASSETS = [
     './',
     './index.html',

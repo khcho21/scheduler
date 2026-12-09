@@ -326,22 +326,32 @@ document.addEventListener('DOMContentLoaded', () => {
         
         if (!entry.clockIn || !entry.clockOut || entry.clockIn === "INVALID" || entry.clockOut === "INVALID") return 0;
 
-        let start = entry.clockIn;
-        let end = entry.clockOut;
+        // 엑셀 '근무시간' 시트의 인정 시간 수식과 같은 규칙(2026-12-09 사용자: "엑셀이 맞습니다").
+        // 시각은 분 단위로 자른다(엑셀 HOUR·MINUTE처럼 초는 버림).
+        const toMin = t => parseInt(t.substring(0, 2), 10) * 60 + parseInt(t.substring(3, 5), 10);
+        const inM = toMin(entry.clockIn);
+        const outM = toMin(entry.clockOut);
+        if (outM <= inM) return 0;
+        const NINE = 540, SIX = 360, EIGHTEEN = 1080, TWENTY_TWO = 1320;
 
-        if (start < "06:00:00") start = "06:00:00";
-        if (end > "22:00:00") end = "22:00:00";
-        if (start >= end) return 0;
+        // 1) 9시 전: 9시보다 30분 이상 일찍 왔을 때만 센다(06:00 이전은 시 단위만 06:00부터, 분은 그대로 — 엑셀 수식 그대로)
+        let early = 0;
+        if (!(inM > NINE || NINE - inM < 30)) {
+            early = Math.floor((NINE - Math.max(inM, SIX)) / 60) * 60 + (NINE - inM) % 60;
+        }
+        // 2) 9~18시
+        const coreM = Math.min(outM, EIGHTEEN) - Math.max(inM, NINE);
+        if (coreM < 0) return 0;   // 엑셀은 이 경우 오류가 나서 빈칸(0)이 된다
+        // 3) 18시 후: 18시보다 30분 이상 더 있었을 때만 센다(22시까지)
+        let late = 0;
+        if (!(outM < EIGHTEEN || outM - EIGHTEEN < 30)) {
+            late = Math.min(outM, TWENTY_TWO) - EIGHTEEN;
+        }
+        const workM = early + coreM + late;
 
-        const sDate = new Date(`2000-01-01T${start}`);
-        const eDate = new Date(`2000-01-01T${end}`);
-        let diffSec = (eDate - sDate) / 1000;
-
-        const workHours = diffSec / 3600;
-        const deductionCount = Math.floor(workHours / 4.5);
-        const totalDeduction = deductionCount * 0.5 * 3600;
-
-        return Math.max(0, diffSec - totalDeduction);
+        // 4.5시간 미만이면 4시간, 아니면 4.5시간마다 30분을 뺀다
+        const ackM = workM < 270 ? 240 : workM - Math.floor(workM / 270) * 30;
+        return ackM * 60;
     }
 
     // --- Core Logic ---
