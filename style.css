@@ -470,3 +470,23 @@ select.form-input { appearance: auto; }
   box-shadow: var(--shadow-lg); opacity: 0; transition: transform 0.25s ease, opacity 0.25s ease; pointer-events: none; }
 .toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 .toast button { flex: 0 0 auto; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 8px; padding: 0.25rem 0.6rem; font-weight: 700; font-size: 0.82rem; cursor: pointer; }
+
+/* 근무 4시간 미만 경고 (2026-12-11) */
+.ack-time.warn, .ack-time.warn b { color: var(--warning-text); }
+.live .ack-time.warn { background: var(--warning-strong-soft); }
+
+/* 인정 시간 1분 보정 단추 (2026-12-11 사용자) */
+.live .ack-time { position: relative; }
+.ack-btn { border: none; border-radius: 50%; width: 20px; height: 20px; padding: 0; line-height: 20px; font-size: 14px; font-weight: 700; cursor: pointer;
+  background: var(--bg-surface); color: var(--text-secondary); box-shadow: 0 0 0 1px var(--border-color, rgba(0,0,0,0.12)); }
+.ack-btn:hover { background: var(--accent-soft); color: var(--accent-text); }
+.live .ack-time .ack-btn { position: absolute; top: 50%; transform: translateY(-50%); opacity: 0; transition: opacity .12s; }
+.live .ack-time .ack-btn[data-adj="-1"] { left: 4px; }
+.live .ack-time .ack-btn[data-adj="1"] { right: 4px; }
+.live:hover .ack-time .ack-btn, .live:focus-within .ack-time .ack-btn { opacity: 1; }
+@media (hover: none) { .live .ack-time .ack-btn { opacity: 1; } }
+.ack-delta { margin-left: 4px; font-size: 0.7rem; font-weight: 700; color: var(--accent-text); }
+.ed-ack { display: flex; align-items: center; justify-content: center; gap: 0.7rem; padding: 0.2rem 0; font-variant-numeric: tabular-nums; }
+.ed-ack .ack-btn { width: 32px; height: 32px; line-height: 32px; font-size: 18px; }
+.ed-ack b { min-width: 3.2em; text-align: center; font-size: 1rem; }
+.ed-ack .muted { color: var(--text-muted); font-size: 0.85rem; }

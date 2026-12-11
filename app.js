@@ -312,47 +312,55 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- Calculation Engine ---
 
+    // 근태가 이것이면 인정 시간은 근태가 정한다(시각으로 계산하지 않음)
+    const ACK_FIXED_TYPES = ['출장', '휴가', '공가', '병가', '휴일', '봉사', '봉사(4.5h)', '휴가(4h)', '반차', '최소근로'];
+    const WORK_FROM = 360, WORK_TO = 1320;   // 근무 인정 시간대 6:00~22:00 (2026-12-11 사용자)
+    const timeOk = t => typeof t === 'string' && /^\d{2}:\d{2}/.test(t);
+    const toMin = t => parseInt(t.substring(0, 2), 10) * 60 + parseInt(t.substring(3, 5), 10);   // 시각은 분 단위로 자름
+    /** 시각으로 세는 근무일의 일한 시간(분, 6:00~22:00로 자른 뒤 시무~종무). 고정 근태이거나 시각이 없으면 null */
+    function workSpanMinutes(entry) {
+        if (!entry || ACK_FIXED_TYPES.includes(entry.type || '')) return null;
+        if (!timeOk(entry.clockIn) || !timeOk(entry.clockOut)) return null;
+        const inM = Math.max(toMin(entry.clockIn), WORK_FROM), outM = Math.min(toMin(entry.clockOut), WORK_TO);
+        return Math.max(0, outM - inM);
+    }
+    const ACK_ADJUST_MAX = 30;   // 보정은 ±30분까지
+    const ackAdjustOf = entry => { const v = Math.round(Number(entry && entry.ackAdjust)); return isFinite(v) ? Math.max(-ACK_ADJUST_MAX, Math.min(ACK_ADJUST_MAX, v)) : 0; };
+    /** 일한 시간이 4시간 미만으로 시무·종무가 잡힌 날(경고 표시용) */
+    const isShortWork = entry => { const m = workSpanMinutes(entry); return m !== null && m < 240; };
+
     function calculateAcknowledgedTime(dateStr, entry) {
         if (!entry) return 0;
-        // FutureLink 근무시간 탭에서 보낸 인정 시간(초)이 있으면 그대로 쓴다
-        if (typeof entry.ackSeconds === 'number') return entry.ackSeconds;
         const type = entry.type || '';
-        
+        const hasTimes = timeOk(entry.clockIn) && timeOk(entry.clockOut);
+        // FutureLink가 보낸 인정 시간(초)은 고정 근태이거나 시각이 없는 날에만 쓴다.
+        // 시각이 있는 근무일은 아래 규칙으로 직접 계산한다(엑셀 수식의 9시·4시간 하한 규칙은 틀린 규칙이라 따르지 않음, 2026-12-11 사용자).
+        if (typeof entry.ackSeconds === 'number' && (ACK_FIXED_TYPES.includes(type) || !hasTimes)) return entry.ackSeconds;
+
         if (['출장', '휴가', '공가', '병가'].includes(type)) return 8 * 3600;
         if (type === '휴일') return 0; // 휴일은 목표 시간에서 차감되므로 인정 시간은 0
         if (type === '봉사' || type === '봉사(4.5h)') return 4.5 * 3600;
         if (type === '휴가(4h)' || type === '반차') return 4 * 3600;
         if (type === '최소근로') return 0;
-        
-        if (!entry.clockIn || !entry.clockOut || entry.clockIn === "INVALID" || entry.clockOut === "INVALID") return 0;
 
-        // 엑셀 '근무시간' 시트의 인정 시간 수식과 같은 규칙(2026-12-09 사용자: "엑셀이 맞습니다").
-        // 시각은 분 단위로 자른다(엑셀 HOUR·MINUTE처럼 초는 버림).
-        const toMin = t => parseInt(t.substring(0, 2), 10) * 60 + parseInt(t.substring(3, 5), 10);
-        const inM = toMin(entry.clockIn);
-        const outM = toMin(entry.clockOut);
-        if (outM <= inM) return 0;
-        const NINE = 540, SIX = 360, EIGHTEEN = 1080, TWENTY_TWO = 1320;
-
-        // 1) 9시 전: 9시보다 30분 이상 일찍 왔을 때만 센다(06:00 이전은 시 단위만 06:00부터, 분은 그대로 — 엑셀 수식 그대로)
-        let early = 0;
-        if (!(inM > NINE || NINE - inM < 30)) {
-            early = Math.floor((NINE - Math.max(inM, SIX)) / 60) * 60 + (NINE - inM) % 60;
-        }
-        // 2) 9~18시
-        const coreM = Math.min(outM, EIGHTEEN) - Math.max(inM, NINE);
-        if (coreM < 0) return 0;   // 엑셀은 이 경우 오류가 나서 빈칸(0)이 된다
-        // 3) 18시 후: 18시보다 30분 이상 더 있었을 때만 센다(22시까지)
-        let late = 0;
-        if (!(outM < EIGHTEEN || outM - EIGHTEEN < 30)) {
-            late = Math.min(outM, TWENTY_TWO) - EIGHTEEN;
-        }
-        const workM = early + coreM + late;
-
-        // 4.5시간 미만이면 4시간, 아니면 4.5시간마다 30분을 뺀다
-        const ackM = workM < 270 ? 240 : workM - Math.floor(workM / 270) * 30;
-        return ackM * 60;
+        const e = workSpanMinutes(entry);
+        if (e === null || e <= 0) return 0;
+        // 규칙(2026-12-11 사용자): 실제 일한 시간을 센다. 출근 시각은 상관없고 근무 시간대는 6:00~22:00.
+        // 4시간 근무마다 30분 휴게 → 4.5시간(270분) 한 덩이에서 앞 4시간만 인정, 뒤 30분은 휴게.
+        // 09:00~13:29·13:30 모두 4:00, 09:00~18:00 = 8:00, 4.5시간 미만은 일한 시간 그대로(08:30~12:00 = 3:30).
+        const ackM = 240 * Math.floor(e / 270) + Math.min(e % 270, 240);
+        // 회사는 초 단위로 세서 앱 값과 ±1~2분 다를 수 있다 → 날마다 1분 단위로 보정(entry.ackAdjust, 분). 시각을 고치면 보정은 지운다.
+        return Math.max(0, ackM + ackAdjustOf(entry)) * 60;
     }
+
+    // 시무는 6:00 이전이면 6:00, 종무는 22:00 이후(자정을 넘긴 새벽 시각 포함)면 22:00으로 (2026-12-11 사용자). 'HH:MM:00' 꼴을 받는다.
+    function clampWorkTimes(ci, co) {
+        const notes = [];
+        if (timeOk(ci) && toMin(ci) < WORK_FROM) { notes.push(`시무 ${ci.substring(0, 5)} → 06:00`); ci = '06:00:00'; }
+        if (timeOk(co) && (toMin(co) > WORK_TO || toMin(co) < WORK_FROM)) { notes.push(`종무 ${co.substring(0, 5)} → 22:00`); co = '22:00:00'; }
+        return { ci, co, notes };
+    }
+    function clampMsg(notes) { return `근무 시간대는 6:00~22:00입니다. ${notes.join(', ')}로 바꿨습니다.`; }
 
     // --- Core Logic ---
 
@@ -579,10 +587,11 @@ document.addEventListener('DOMContentLoaded', () => {
                  const shown = entry.note || holName;
                  dayDiv.innerHTML += `<div class="entry-badge badge-note" title="${escapeHtml(shown)}">${escapeHtml(shown)}</div>`;
             }
-            if (ackTime > 0) {
+            const shortWork = isShortWork(entry);
+            if (ackTime > 0 || shortWork) {
                 const h = Math.floor(ackTime / 3600);
                 const m = Math.floor((ackTime % 3600) / 60);
-                dayDiv.innerHTML += `<div class="ack-time"><span class="ack-label">인정 </span><b>${h}h ${m}m</b></div>`;
+                dayDiv.innerHTML += `<div class="ack-time${shortWork ? ' warn' : ''}"${shortWork ? ' title="근무 시간이 4시간 미만입니다"' : ''}><span class="ack-label">인정 </span><b>${shortWork ? '⚠ ' : ''}${h}h ${m}m</b></div>`;
             }
         } else if (holName) {   // 기록 없는 공휴일(눌러서 여는 좁은 화면)
             dayDiv.innerHTML += `<div class="entry-badge badge-type badge-hol">휴일</div><div class="entry-badge badge-note" title="${escapeHtml(holName)}">${escapeHtml(holName)}</div>`;
@@ -677,6 +686,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!entry.clockIn && !entry.clockOut && !entry.type && wd) { ci = wd.in; co = wd.out; }
         return { type: entry.type || '', ci, co, note: entry.note || autoNote, has: !!(data[dateStr] && !data[dateStr]._deleted), auto: !!autoNote };
     }
+    function editAckRow(ds) {   // 눌러서 여는 화면: 저장된 시각으로 센 날만 인정 시간 보정 줄
+        const entry = (data[ds] && !data[ds]._deleted) ? data[ds] : null;
+        if (!entry || !(workSpanMinutes(entry) > 0)) return '';
+        return `<div class="ed-ack"><span class="muted">인정</span>${ackBtn(-1)}<b class="ed-ack-val">${ackText(calculateAcknowledgedTime(ds, entry))}</b>${ackBtn(1)}<span class="ack-delta-slot">${ackDelta(ackAdjustOf(entry))}</span></div>`;
+    }
     function fillEditCell(dayDiv, dateStr) {
         const v = editValues(dateStr); editInit = v;
         dayDiv.classList.add('editing');
@@ -685,6 +699,7 @@ document.addEventListener('DOMContentLoaded', () => {
         box.innerHTML = `
             <select class="ed-type" aria-label="근태 종류">${typeOptionsHtml(dateStr, v.type)}</select>
             <div class="ed-times"><input class="ed-in" value="${escapeHtml(v.ci)}" placeholder="시무" inputmode="numeric" maxlength="5" aria-label="시무"><span>~</span><input class="ed-out" value="${escapeHtml(v.co)}" placeholder="종무" inputmode="numeric" maxlength="5" aria-label="종무"></div>
+            ${editAckRow(dateStr)}
             <input class="ed-note" value="${escapeHtml(v.note)}" placeholder="메모" maxlength="100" aria-label="메모">
             <div class="ed-actions"><button type="button" class="ed-ok">저장</button>${v.has ? '<button type="button" class="ed-del">지우기</button>' : ''}<button type="button" class="ed-cancel" aria-label="취소">✕</button></div>
             <div class="ed-msg"></div>`;
@@ -793,6 +808,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!setIn && !setOut) return;
             const prev = JSON.stringify(rec);
             delete rec.ackSeconds;   // 시각이 바뀌므로 인정 시간은 다시 계산
+            delete rec.ackAdjust;
             if (setIn) rec.clockIn = newDef.in + ':00';
             if (setOut) rec.clockOut = newDef.out + ':00';
             rec.updatedAt = Date.now();
@@ -857,6 +873,46 @@ document.addEventListener('DOMContentLoaded', () => {
         cell.classList.toggle('notime', on);
         cell.querySelectorAll('.ed-in, .ed-out').forEach(i => { i.disabled = on; });
     }
+    function dropAckAdjustIfChanged(rec, t, ci, co) {   // 근태·시무·종무 중 하나라도 바뀌면 인정 시간 보정은 의미가 없어 지운다
+        if (rec.ackAdjust === undefined) return;
+        if ((rec.type || '') !== (t || '') || (rec.clockIn || '') !== (ci || '') || (rec.clockOut || '') !== (co || '')) delete rec.ackAdjust;
+    }
+    const ackBtn = (step) => `<button type="button" class="ack-btn" data-adj="${step}" tabindex="-1" aria-label="인정 시간 1분 ${step > 0 ? '늘리기' : '줄이기'}" title="회사 기록과 다르면 1분 단위로 보정">${step > 0 ? '+' : '−'}</button>`;
+    const ackDelta = (adj) => adj ? `<small class="ack-delta" title="회사 기록에 맞춘 보정 ${adj > 0 ? '+' : '−'}${Math.abs(adj)}분">${adj > 0 ? '+' : '−'}${Math.abs(adj)}</small>` : '';
+    const ackText = (sec) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;   // 4h 0m이 아니라 4:00 꼴(사용자 요청)
+    /** 넓은 화면 인정 칸 안쪽: 시각으로 센 날은 양쪽에 −/+ 단추(마우스를 올리면 보임)와 보정값 */
+    function ackInnerHtml(entry, ack) {
+        const short = !!entry && isShortWork(entry);
+        if (!(ack > 0 || short)) return '';
+        const adjustable = !!entry && workSpanMinutes(entry) > 0;
+        return (adjustable ? ackBtn(-1) : '') + `<b>${short ? '⚠ ' : ''}${ackText(ack)}</b>` + (adjustable ? ackDelta(ackAdjustOf(entry)) + ackBtn(1) : '');
+    }
+    function refreshAckBox(ds) {   // 보정 단추를 누른 뒤 그 날의 인정 칸만 바로 새로 쓴다(전체 다시 그리기가 미뤄져도 보이도록)
+        const entry = (data[ds] && !data[ds]._deleted) ? data[ds] : null;
+        const ack = entry ? calculateAcknowledgedTime(ds, entry) : 0;
+        const live = calendarBody.querySelector(`.day-cell.live[data-date="${ds}"] .ack-time`);
+        if (live) live.innerHTML = ackInnerHtml(entry, ack);
+        const ed = calendarBody.querySelector('.day-cell.editing .ed-ack-val');
+        if (ed && editDate === ds) { ed.textContent = ackText(ack); const d = calendarBody.querySelector('.day-cell.editing .ack-delta-slot'); if (d) d.innerHTML = ackDelta(ackAdjustOf(entry)); }
+    }
+    function adjustAck(ds, step) {
+        const rec = data[ds];
+        if (!rec || rec._deleted || !(workSpanMinutes(rec) > 0)) return;
+        const cur = ackAdjustOf(rec), next = Math.max(-ACK_ADJUST_MAX, Math.min(ACK_ADJUST_MAX, cur + step));
+        if (next === cur) { showToast(`보정은 ±${ACK_ADJUST_MAX}분까지입니다.`); return; }
+        if (next === 0) delete rec.ackAdjust; else rec.ackAdjust = next;
+        rec.updatedAt = Date.now();
+        saveData(ds);   // 저장·동기화, 통계도 갱신
+        refreshAckBox(ds);
+    }
+    calendarBody.addEventListener('mousedown', (e) => { if (e.target.closest('.ack-btn')) e.preventDefault(); });   // 단추를 눌러도 입력칸 포커스가 빠지지 않게(빠지면 저장으로 봄)
+    calendarBody.addEventListener('click', (e) => {
+        const b = e.target.closest('.ack-btn'); if (!b) return;
+        e.preventDefault(); e.stopPropagation();
+        const cell = b.closest('.day-cell');
+        const ds = cell && (cell.dataset.date || (cell.classList.contains('editing') ? editDate : null));
+        if (ds) adjustAck(ds, Number(b.dataset.adj));
+    });
     function fillLiveCell(dayDiv, dateStr) {
         const entry = (data[dateStr] && !data[dateStr]._deleted) ? data[dateStr] : null;
         const hol = entry ? '' : holidayName(dateStr);   // 기록 없는 공휴일: 휴일 + 메모에 공휴일 이름(저장하지 않은 표시값)
@@ -872,13 +928,14 @@ document.addEventListener('DOMContentLoaded', () => {
         // 순서: 근태 → 시무~종무 → 인정 시간 → 메모(맨 아래). 인정 시간이 없는 칸도 한 줄을 비워 둬 메모 줄이 칸마다 맞는다(2026-12-09 사용자)
         const ackEntry = entry || (hol ? { type: '휴일' } : null);
         const ack = ackEntry ? calculateAcknowledgedTime(dateStr, ackEntry) : 0;
-        const ackHtml = (ack > 0) ?`<b>${Math.floor(ack / 3600)}:${String(Math.floor((ack % 3600) / 60)).padStart(2, '0')}</b>` : '';   // 4h 0m이 아니라 4:00 꼴(사용자 요청)   // 넓은 화면은 '인정' 글자 없이 시간만(사용자 요청)
+        const short = !!ackEntry && isShortWork(ackEntry);   // 시무~종무가 4시간 미만이면 경고(2026-12-11 사용자)
+        const ackHtml = ackInnerHtml(ackEntry, ack);   // 4h 0m이 아니라 4:00 꼴(사용자 요청)   // 넓은 화면은 '인정' 글자 없이 시간만(사용자 요청)
         const box = document.createElement('div');
         box.className = 'ed-box';
         box.innerHTML = `
             <select class="ed-type${v.type ? ' filled' : ''}${v.type === '휴일' ? ' t-hol' : ''}" aria-label="${dateStr} 근태 종류">${typeOptionsHtml(dateStr, v.type)}</select>
             <div class="ed-times"><input class="ed-in${v.ci ? ' filled' : ''}" value="${escapeHtml(v.ci)}" placeholder="${def ? def.in : '시무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 시무"><span>~</span><input class="ed-out${v.co ? ' filled' : ''}" value="${escapeHtml(v.co)}" placeholder="${def ? def.out : '종무'}" inputmode="numeric" maxlength="5" aria-label="${dateStr} 종무"></div>
-            <div class="ack-time">${ackHtml}</div>
+            <div class="ack-time${short ? ' warn' : ''}"${short ? ' title="근무 시간이 4시간 미만입니다"' : ''}>${ackHtml}</div>
             <input class="ed-note${v.note ? ' filled' : ''}" value="${escapeHtml(v.note)}" placeholder="" maxlength="100" aria-label="${dateStr} 메모" title="${escapeHtml(v.note)}">
             <div class="ed-msg"></div>`;
         dayDiv.appendChild(box);
@@ -907,13 +964,14 @@ document.addEventListener('DOMContentLoaded', () => {
             else if (coRaw && !ciRaw) ciRaw = def.in;
             else if (force && !ciRaw && !coRaw && !note) { ciRaw = def.in; coRaw = def.out; }
         }
-        const ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
+        let ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
         const msg = cell.querySelector('.ed-msg');
         if ((ciRaw && ci === 'INVALID') || (coRaw && co === 'INVALID')) {
             msg.textContent = '시각은 0900 또는 09:00처럼';
             ((ciRaw && ci === 'INVALID') ? cell.querySelector('.ed-in') : cell.querySelector('.ed-out')).classList.add('bad');
             return;
         }
+        if (!isNoTime(t)) { const cl = clampWorkTimes(ci, co); ci = cl.ci; co = cl.co; if (cl.notes.length) showToast(clampMsg(cl.notes)); }
         cell._done = true;
         const beforeType = typeOfDay(ds);
         if (!t && !ci && !co && !note) {   // 모두 비우면 지운 것으로
@@ -922,6 +980,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             if (!data[ds] || data[ds]._deleted) data[ds] = {};
             delete data[ds].ackSeconds;   // 여기서 직접 고치면 보내온 인정 시간을 버리고 다시 계산한다
+            dropAckAdjustIfChanged(data[ds], t, ci, co);
             Object.assign(data[ds], { type: t, clockIn: ci, clockOut: co, note, updatedAt: Date.now() });
         }
         commitDay(ds, beforeType);   // 근태가 바뀌었으면 옆 날짜 시각도 맞춘다. 다른 칸에 입력 중이면 전체 다시 그리기는 미뤄진다
@@ -982,13 +1041,14 @@ document.addEventListener('DOMContentLoaded', () => {
             cell.querySelector('.ed-msg').textContent = minWorkMsg();
             return;
         }
-        const ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
+        let ci = normalizeTime(ciRaw), co = normalizeTime(coRaw);
         if ((ciRaw && ci === 'INVALID') || (coRaw && co === 'INVALID')) {
             cell.querySelector('.ed-msg').textContent = '시각은 0900 또는 09:00처럼 적어 주세요.';
             const bad = (ciRaw && ci === 'INVALID') ? cell.querySelector('.ed-in') : cell.querySelector('.ed-out');
             bad.classList.add('bad'); bad.focus(); bad.select();
             return;
         }
+        if (!isNoTime(t)) { const cl = clampWorkTimes(ci, co); ci = cl.ci; co = cl.co; if (cl.notes.length) showToast(clampMsg(cl.notes)); }
         const ds = editDate; editDate = null; editInit = null;
         const beforeType = typeOfDay(ds);
         if (!t && !ci && !co && !note) {   // 모두 비우면 지운 것으로
@@ -998,6 +1058,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (!data[ds] || data[ds]._deleted) data[ds] = {};   // 지운 뒤 다시 넣기
         delete data[ds].ackSeconds;   // 여기서 직접 고치면 보내온 인정 시간을 버리고 다시 계산한다
+        dropAckAdjustIfChanged(data[ds], t, ci, co);
         Object.assign(data[ds], { type: t, clockIn: ci, clockOut: co, note, updatedAt: Date.now() });
         commitDay(ds, beforeType);
     }
@@ -1280,6 +1341,7 @@ document.addEventListener('DOMContentLoaded', () => {
         resyncArmed.forEach(p => {
             const rec = data[p.ds];
             delete rec.ackSeconds;   // 시각이 바뀌므로 인정 시간은 다시 계산
+            delete rec.ackAdjust;
             rec.clockIn = p.in + ':00'; rec.clockOut = p.out + ':00'; rec.updatedAt = now;
             upd[p.ds] = rec;
         });
