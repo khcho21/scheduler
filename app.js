@@ -278,6 +278,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
 
+    // --- 프로그램 종료 (2026-12-11 사용자 요청): 이 맥의 로컬 서버(127.0.0.1·localhost)에서 열었을 때만 단추를 보인다. 두 번 눌러야 꺼진다 ---
+    (function initQuit() {
+        const btn = document.getElementById('btnQuit'), label = document.getElementById('quitLabel');
+        if (!btn || !['127.0.0.1', 'localhost'].includes(location.hostname)) return;
+        btn.hidden = false;
+        let armed = false, timer = null;
+        btn.addEventListener('click', async () => {
+            if (!armed) {
+                armed = true; label.textContent = '한 번 더 누르면 종료'; btn.classList.add('arm');
+                clearTimeout(timer);
+                timer = setTimeout(() => { armed = false; label.textContent = '프로그램 종료'; btn.classList.remove('arm'); }, 3000);
+                return;
+            }
+            armed = false;
+            try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) { /* 서버가 먼저 끊겨도 종료로 본다 */ }
+            document.body.innerHTML = `<div class="bye">
+                <div class="bye-ic">✅</div>
+                <h1>프로그램이 완전히 종료되었습니다</h1>
+                <p>백그라운드 서버가 깨끗하게 꺼졌습니다. 이 브라우저 탭(창)을 닫으셔도 됩니다.</p>
+                <div class="bye-tip">💡 다음에 다시 사용하실 때는 Dock의 <strong>Scheduler</strong> 앱을 클릭하시면 언제든 다시 열립니다.</div></div>`;
+        });
+    })();
+
     // --- 화면 밝기 (MyFit과 같은 방식: 밝게 / 어둡게 / 자동) ---
     const THEME_KEY = 'scheduler_theme_pref';
     function applyTheme(pref) {

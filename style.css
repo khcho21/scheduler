@@ -149,6 +149,15 @@ button { font: inherit; color: inherit; }
 }
 .tab-button svg, .side-action svg { width: 19px; height: 19px; flex-shrink: 0; opacity: 0.8; }
 .tab-button:hover, .side-action:hover { background: var(--bg-muted); color: var(--text-primary); }
+/* 프로그램 종료 (2026-12-11): 한 번 누르면 빨갛게, 3초 안에 한 번 더 누르면 꺼진다 */
+.side-action[hidden] { display: none; }
+.side-action.quit { color: var(--text-muted); font-size: 0.9rem; }
+.side-action.quit.arm { color: var(--danger-text); background: var(--danger-soft); }
+.bye { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 2rem; text-align: center; background: var(--bg-base, var(--bg-surface)); color: var(--text-primary); }
+.bye .bye-ic { font-size: 3.5rem; margin-bottom: 1rem; }
+.bye h1 { font-size: 1.8rem; font-weight: 700; margin: 0 0 0.5rem; }
+.bye p { color: var(--text-muted); margin: 0 0 1.5rem; }
+.bye .bye-tip { background: var(--bg-muted); padding: 1rem 1.5rem; border-radius: 8px; font-size: 0.9rem; color: var(--text-secondary); border: 1px solid var(--border-color); }
 .tab-button.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 700; cursor: default; }
 .tab-button.active svg { opacity: 1; }
 
@@ -327,7 +336,7 @@ select.form-input { appearance: auto; }
   .side-nav { display: none; }   /* 화면이 하나뿐이라 좁을 때는 메뉴 대신 잔여 휴가 칸·설정 단추를 쓴다 */
   .sidebar-footer { flex-direction: row; align-items: center; margin: 0 0 0 auto; padding-top: 0; border-top: none; }
   .sidebar-footer .side-action { width: auto; padding: 0.45rem 0.6rem; gap: 0.45rem; }
-  .sync-label { display: none; }
+  .sync-label, .side-action.quit span { display: none; }
   .sync-dot { margin-left: 0; }
   .theme-row { padding: 0; }
   .theme-label { display: none; }
