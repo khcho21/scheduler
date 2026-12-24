@@ -441,6 +441,9 @@ document.addEventListener('DOMContentLoaded', () => {
         diffHoursEl.innerText = (diffS >= 0 ? '+' : '-') + `${diffH}h ${diffM}m`;
         diffHoursEl.style.color = diffS >= 0 ? 'var(--success-text)' : 'var(--danger-text)';
 
+        monthSums = { base: baseH, total: totalSeconds };
+        renderBalanceBar();
+
         // 4. Calculate Vacation Stats
         calculateVacationStats();
     }
@@ -888,6 +891,137 @@ document.addEventListener('DOMContentLoaded', () => {
             render();
         });
     }
+    // --- 남은 날에 나누기 (2026-12-24 사용자): 지난 날은 적힌 시각대로 두고, 목표에서 모자라거나 남는 시간을 남은 날의 종무로 맞춘다 ---
+    // 그대로 두는 날: 근무형태가 있는 날·공휴일(항상), 메모가 있는 날(그날 사정이 있다는 뜻), 다음 날 근태 때문에 일찍 끝내는 날(늘릴 때만). 뒤의 둘은 창에서 체크하면 넣을 수 있다.
+    // 시무는 바꾸지 않는다. 하루 인정 4시간 아래로 줄이거나 22:00을 넘기지 않는다. 미리 보여 주고 [적용]을 눌러야 저장한다.
+    const BAL_MIN = 240, BAL_UNIT = 30;
+    let monthSums = { base: 0, total: 0 }, balPick = {};
+    // 월말에 맞출 차이(분). -120이면 2시간 부족까지 괜찮다는 뜻, 0이면 목표에 딱 맞춤. 이 브라우저에 기억한다 (2026-12-24 사용자)
+    const BAL_GOAL_KEY = 'scheduler_balance_goal';
+    let balGoal = (() => { try { const v = Math.round(Number(localStorage.getItem(BAL_GOAL_KEY))); return isFinite(v) && Math.abs(v) <= 5999 ? v : 0; } catch (e) { return 0; } })();
+    const goalText = (g) => g === 0 ? '딱 맞게' : `${hm(Math.abs(g))} ${g < 0 ? '부족' : '남게'}`;
+    const ackOfSpan = (e) => e > 0 ? 240 * Math.floor(e / 270) + Math.min(e % 270, 240) : 0;
+    const spanForAck = (a) => { const q = Math.floor((a - 1) / 240); return 270 * q + (a - 240 * q); };   // 인정 a분이 되는 가장 짧은 시무~종무
+    const hm = (min) => `${Math.floor(min / 60)}:${pad2(min % 60)}`, clock = (min) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+    function balancePlan(pick) {
+        const year = currentDate.getFullYear(), month = currentDate.getMonth(), now = new Date(), today = getLocalDateString(now), nowMin = now.getHours() * 60 + now.getMinutes();
+        const rules = workCfg().rules, days = [];
+        let total = Math.round(monthSums.total / 60), missing = 0;
+        for (let d = 1, last = new Date(year, month + 1, 0).getDate(); d <= last; d++) {
+            const date = new Date(year, month, d), dow = date.getDay(), ds = getLocalDateString(date);
+            if (dow < 1 || dow > 5) continue;
+            const rec = data[ds] && !data[ds]._deleted ? data[ds] : null, type = (rec && rec.type) || '', hol = holidayName(ds);
+            if (ds < today) { if (!rec && !hol) missing++; continue; }
+            const def = rec ? null : workDefaults(ds), src = rec ? { in: rec.clockIn, out: rec.clockOut } : def;
+            const o = { ds, dow, note: ((rec && rec.note) || '').trim(), isNew: !rec && !!def, ack: rec ? Math.round(calculateAcknowledgedTime(ds, rec) / 60) : 0 };
+            const usable = src && timeOk(src.in) && timeOk(src.out);
+            if (usable) { o.in = toMin(src.in); o.out = toMin(src.out); }
+            if (o.isNew) { o.ack = ackOfSpan(o.out - o.in); total += o.ack; }   // 기록 없는 평일은 회색으로 보이는 기본 시각대로 일한다고 본다
+            if (type || hol) o.fixed = type || hol;
+            else if (!usable) o.fixed = '시각 없음';
+            else if (ds === today && nowMin >= o.out) o.fixed = '오늘 근무 끝';
+            else {
+                const nt = dow <= 4 ? typeOfDay(addDays(ds, 1)) : '';
+                if (nt && rules[nt] && parseOut(rules[nt].prevOut, o.in) != null) o.before = nt;
+                o.max = Math.max(o.ack, ackOfSpan(WORK_TO - Math.max(o.in, WORK_FROM)));
+                o.min = Math.min(o.ack, Math.max(BAL_MIN, ds === today ? ackOfSpan(nowMin - o.in) : 0));
+            }
+            o.next = o.ack;
+            days.push(o);
+        }
+        const base = monthSums.base * 60, diff = total - base, gap = diff - balGoal, up = gap < 0;   // gap: 맞출 값에서 모자라거나(-) 남는(+) 시간
+        const open = days.filter(o => !o.fixed);
+        open.forEach(o => {
+            o.room = up ? o.max - o.ack : o.ack - o.min;
+            o.why = o.note ? `메모: ${o.note}` : up && o.before ? `다음 날 ${o.before}` : '';
+            o.on = o.room > 0 && (pick && o.ds in pick ? pick[o.ds] : !o.why);
+        });
+        let left = Math.abs(gap);
+        const run = (list) => {   // 30분씩: 늘릴 때는 짧은 날부터, 줄일 때는 긴 날부터 → 하루에 몰리지 않는다
+            for (;;) {
+                const step = up ? Math.min(BAL_UNIT, Math.ceil(left / 10) * 10) : Math.min(BAL_UNIT, Math.floor(left / 10) * 10);
+                if (step <= 0) return;
+                const c = list.filter(o => up ? o.next < o.max : o.next > o.min).sort((a, b) => up ? a.next - b.next || (a.ds < b.ds ? -1 : 1) : b.next - a.next || (a.ds < b.ds ? 1 : -1))[0];
+                if (!c) return;
+                const v = up ? Math.min(step, c.max - c.next) : Math.min(step, c.next - c.min);
+                c.next += up ? v : -v; left = Math.max(0, left - v);
+            }
+        };
+        const on = open.filter(o => o.on);
+        if (up) { run(on.filter(o => o.dow <= 4 && !o.why)); run(on); } else run(on);   // 모자라면 월~목을 먼저, 그래도 모자라면 일찍 끝내는 금요일
+        open.forEach(o => { o.newOut = o.next === o.ack ? o.out : Math.max(o.in, WORK_FROM) + spanForAck(o.next); });
+        const future = days.reduce((a, o) => a + o.ack, 0);
+        return { days, open, diff, gap, up, base, total, missing, done: total - future, future, need: base - (total - future),
+            after: total + open.reduce((a, o) => a + o.next - o.ack, 0) - base, changes: open.filter(o => o.newOut !== o.out || o.isNew),
+            spare: open.filter(o => !o.on && o.room > 0).reduce((a, o) => a + o.room, 0) };
+    }
+    const balBar = document.getElementById('balance-bar'), balModal = document.getElementById('balance-modal');
+    function renderBalanceBar() {
+        const now = new Date(), past = currentDate.getFullYear() * 12 + currentDate.getMonth() < now.getFullYear() * 12 + now.getMonth();
+        const p = past ? null : balancePlan();
+        balBar.hidden = past || !p.days.length;
+        if (balBar.hidden) return;
+        const can = p.open.filter(o => o.room > 0).length;
+        balBar.innerHTML = `<div class="bal-t"><span>앞으로 채울 시간 <b>${hm(Math.max(0, p.need))}</b></span><span>남은 날 예정 <b>${hm(p.future)}</b></span><span class="${p.diff < 0 ? 'bad' : 'good'}">예정대로면 <b>${p.diff === 0 ? '딱 맞음' : hm(Math.abs(p.diff)) + (p.diff < 0 ? ' 부족' : ' 남음')}</b>${balGoal ? ` (맞출 값 ${goalText(balGoal)})` : ''}${p.open.some(o => o.isNew) ? ' (빈 날은 기본 시각으로 셈)' : ''}</span></div>
+            <button class="btn btn-secondary" type="button" id="btn-balance"${can || p.up ? '' : ' disabled title="종무를 고칠 수 있는 날이 없습니다"'}>남은 날에 나누기</button>`;
+    }
+    balBar.addEventListener('click', (e) => { if (e.target.closest('#btn-balance:not(:disabled)')) { balPick = {}; document.getElementById('balance-list').innerHTML = ''; fillGoal(); renderBalance(); balModal.style.display = 'flex'; } });
+    function renderBalance() {
+        const p = balancePlan(balPick), WD = '일월화수목금토', md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+        const chg = p.changes.filter(o => o.newOut !== o.out).length;
+        const say = (v) => v === 0 ? '목표에 딱 맞습니다' : `<b>${hm(Math.abs(v))}</b> ${v < 0 ? '모자랍니다' : '남습니다'}`;
+        const head = `예정대로면 ${say(p.diff)}. ` + (balGoal && p.gap ? `정한 값까지 <b>${hm(Math.abs(p.gap))}</b> ${p.up ? '더 일하면 됩니다' : '줄여도 됩니다'}. ` : '') +
+            (chg ? `아래처럼 ${chg}일을 바꾸면 ${say(p.after)}.` : p.gap === 0 ? (balGoal ? '정한 값과 같습니다.' : '') : p.up ? '종무를 늦출 수 있는 날이 없습니다.' : Math.abs(p.gap) < 10 ? '차이가 10분보다 적어 그대로 둡니다.' : '종무를 당길 수 있는 날이 없습니다.');
+        const warn = [];
+        const short = p.after < balGoal;
+        if (short && p.spare) warn.push(`그대로 둔 날을 체크하면 최대 ${hm(p.spare)}까지 더 채울 수 있습니다.`);
+        else if (short) warn.push('남은 날을 모두 22:00까지 채워도 모자랍니다. 근무형태를 바꿔야 채울 수 있습니다.');
+        if (p.missing) warn.push(`지난 평일 중 기록이 없는 날이 ${p.missing}일 있습니다. 0시간으로 셌습니다.`);
+        document.getElementById('balance-head').innerHTML = `<p>${head}</p>${warn.map(w => `<p class="bal-warn">${w}</p>`).join('')}`;
+        const rowHtml = (o) => {
+            const day = `<span class="d">${md(o.ds)} ${WD[o.dow]}</span>`;
+            if (o.fixed) return `<div class="bal-row off"><span></span>${day}<span class="w">${escapeHtml(o.fixed)}${o.note ? ` · ${escapeHtml(o.note)}` : ''}</span><span class="h">${hm(o.ack)}</span></div>`;
+            const moved = o.newOut !== o.out, why = [o.why, !o.room ? (p.up ? '더 늦출 수 없음' : '더 줄일 수 없음') : '', o.isNew ? '기록 없음, 기본 시각으로 저장' : ''].filter(Boolean).join(' · ');
+            return `<label class="bal-row${moved ? ' chg' : ''}${o.room ? '' : ' off'}"><input type="checkbox" data-ds="${o.ds}"${o.on ? ' checked' : ''}${o.room ? '' : ' disabled'}>${day}<span class="w">${clock(o.in)}~${moved ? `<s>${clock(o.out)}</s> <b>${clock(o.newOut)}</b>` : clock(o.out)}${why ? `<small>${escapeHtml(why)}</small>` : ''}</span><span class="h">${moved ? `<s>${hm(o.ack)}</s> <b>${hm(o.next)}</b>` : hm(o.ack)}</span></label>`;
+        };
+        const keep = p.days.filter(o => o.fixed || !o.room), list = document.getElementById('balance-list'), wasOpen = !!list.querySelector('details[open]');
+        list.innerHTML = p.days.filter(o => !keep.includes(o)).map(rowHtml).join('') + (keep.length ? `<details${wasOpen ? ' open' : ''}><summary>바꾸지 않는 날 ${keep.length}일</summary>${keep.map(rowHtml).join('')}</details>` : '');
+        const ok = document.getElementById('balance-apply');
+        ok.disabled = !p.changes.length; ok.textContent = p.changes.length ? `${p.changes.length}일 적용` : '바꿀 날 없음';
+        ok.onclick = () => applyBalance(p.changes);
+    }
+    document.getElementById('balance-list').addEventListener('change', (e) => { const ds = e.target.dataset.ds; if (!ds) return; balPick[ds] = e.target.checked; renderBalance(); const b = balModal.querySelector(`[data-ds="${ds}"]`); if (b) b.focus(); });
+    function saveDays(list) { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); list.forEach(pushDayToServer); render(); }
+    function applyBalance(changes) {
+        const prev = changes.map(o => [o.ds, data[o.ds] ? JSON.stringify(data[o.ds]) : null]), at = Date.now();
+        changes.forEach(o => {
+            const rec = data[o.ds] && !data[o.ds]._deleted ? data[o.ds] : { type: '', note: '', clockIn: clock(o.in) + ':00' };
+            rec.clockOut = clock(o.newOut) + ':00'; rec.updatedAt = at;
+            delete rec.ackSeconds; delete rec.ackAdjust;   // 시각이 바뀌므로 인정 시간은 다시 계산
+            data[o.ds] = rec;
+        });
+        balModal.style.display = 'none';
+        const ids = changes.map(o => o.ds);
+        saveDays(ids);
+        showToast(`${ids.length}일의 종무를 바꿨습니다.`, '되돌리기', () => {   // 되돌린 값이 다른 기기에서도 최신이 되게 시각을 새로 찍는다
+            const t = Date.now();
+            prev.forEach(([ds, s]) => { data[ds] = s ? { ...JSON.parse(s), updatedAt: t } : { _deleted: true, updatedAt: t }; });
+            saveDays(ids);
+        });
+    }
+    const goalH = document.getElementById('balance-goal-h'), goalM = document.getElementById('balance-goal-m'), goalSign = document.getElementById('balance-goal-sign');
+    function fillGoal() { goalH.value = Math.floor(Math.abs(balGoal) / 60); goalM.value = Math.abs(balGoal) % 60; goalSign.value = balGoal < 0 ? 'less' : 'more'; }   // 처음 값은 '남게'(사용자)
+    function readGoal() {
+        const n = (el, max) => Math.max(0, Math.min(max, parseInt(el.value, 10) || 0)), v = n(goalH, 99) * 60 + n(goalM, 59);
+        balGoal = v === 0 ? 0 : goalSign.value === 'more' ? v : -v;
+        try { localStorage.setItem(BAL_GOAL_KEY, String(balGoal)); } catch (e) {}
+        balPick = {};   // 늘릴지 줄일지가 바뀔 수 있어 체크는 처음 상태로
+        renderBalance(); renderBalanceBar();
+    }
+    [goalH, goalM, goalSign].forEach(el => { el.addEventListener('input', readGoal); if (el !== goalSign) el.addEventListener('blur', () => { goalH.value = Math.floor(Math.abs(balGoal) / 60); goalM.value = Math.abs(balGoal) % 60; }); });
+    document.getElementById('balance-close').onclick = () => balModal.style.display = 'none';
+    balModal.addEventListener('click', (e) => { if (e.target === balModal) balModal.style.display = 'none'; });
+
     // 이 근태는 시무·종무를 빈칸으로 보이고 인정 시간만 보인다(2026-12-09 사용자 요청).
     // 저장된 시각은 지우지 않는다(엑셀에서 보내온 시각이라 지우면 엑셀과 다시 주고받게 됨).
     const NO_TIME_TYPES = ['최소근로', '휴가(4h)', '반차', '휴가', '공가', '휴일', '병가', '봉사', '봉사(4.5h)'];

@@ -499,3 +499,16 @@ select.form-input { appearance: auto; }
 .ed-ack .ack-btn { width: 32px; height: 32px; line-height: 32px; font-size: 18px; }
 .ed-ack b { min-width: 3.2em; text-align: center; font-size: 1rem; }
 .ed-ack .muted { color: var(--text-muted); font-size: 0.85rem; }
+
+/* 남은 날에 나누기 (2026-12-24) */
+.balance-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem 1.2rem; flex-wrap: wrap; margin-bottom: 1.25rem; padding: 0.8rem 1.1rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface); }
+.balance-bar[hidden] { display: none; }
+.bal-t { display: flex; flex-wrap: wrap; gap: 0.3rem 1.6rem; font-size: 0.95rem; color: var(--text-secondary); } .bal-t b { color: var(--text-primary); font-variant-numeric: tabular-nums; } .bal-t .bad b { color: var(--danger-text); } .bal-t .good b { color: var(--success-text); }
+#balance-head p { margin: 0 0 0.5rem; } #balance-head .bal-warn { color: var(--danger-text); font-size: 0.92rem; }
+#balance-list { max-height: 46vh; overflow-y: auto; margin: 0.6rem 0; border-top: 1px solid var(--border-color); }
+.bal-row { display: grid; grid-template-columns: 20px 4.4rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; padding: 0.5rem 0.3rem; border-bottom: 1px solid var(--border-color); font-variant-numeric: tabular-nums; }
+.bal-row input { width: 17px; height: 17px; accent-color: var(--accent); } .bal-row .d { font-weight: 700; } .bal-row small { display: block; font-size: 0.84rem; color: var(--text-secondary); } .bal-row s { color: var(--text-muted); }
+.bal-row.off { color: var(--text-secondary); } .bal-row.off .d { font-weight: 500; } .bal-row.chg { background: var(--accent-soft); } .bal-row.chg b { color: var(--accent-text); } label.bal-row:not(.off) { cursor: pointer; }
+#balance-list summary { padding: 0.6rem 0.3rem; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.bal-goal { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.8rem; font-weight: 600; } .bal-goal .form-input { width: auto; padding: 0.35rem 0.5rem; } .bal-goal input.form-input { width: 3.9rem; text-align: right; }
+@media (max-width: 760px) { .bal-goal .form-input { font-size: 16px; } }   /* 16px보다 작으면 휴대폰이 화면을 확대한다 */

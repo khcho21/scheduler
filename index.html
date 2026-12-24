@@ -15,7 +15,7 @@
             root.setAttribute('data-theme-pref', pref);
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=45">
+    <link rel="stylesheet" href="style.css?v=48">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0b8561">
     <link rel="apple-touch-icon" href="icon.png">
@@ -123,6 +123,8 @@
                     <div class="stat-desc">사용 내역 보기 ›</div>
                 </button>
             </section>
+
+            <section class="balance-bar" id="balance-bar" aria-label="남은 근무시간" hidden></section>
 
             <section class="card calendar-card">
                 <div class="calendar-grid weekday-row">
@@ -262,6 +264,29 @@
         </div>
     </div>
 
+    <!-- 남은 날에 나누기 창 -->
+    <div id="balance-modal" class="modal-overlay">
+        <div class="modal bal-modal" role="dialog" aria-label="남은 날에 나누기">
+            <div class="modal-head">
+                <h3>남은 날에 나누기</h3>
+            </div>
+            <div class="bal-goal" role="group" aria-label="월말에 맞출 차이">
+                <span>월말에</span>
+                <input class="form-input" id="balance-goal-h" type="number" min="0" max="99" inputmode="numeric" aria-label="시간"><span>시간</span>
+                <input class="form-input" id="balance-goal-m" type="number" min="0" max="59" step="10" inputmode="numeric" aria-label="분"><span>분</span>
+                <select class="form-input" id="balance-goal-sign" aria-label="부족하게 또는 남게"><option value="more">남게</option><option value="less">부족하게</option></select>
+                <span>맞추기</span>
+            </div>
+            <div id="balance-head"></div>
+            <div id="balance-list"></div>
+            <p class="help-text">종무만 바꿉니다. 근무형태가 있는 날은 바꾸지 않고, 메모가 있는 날과 다음 날 일정 때문에 일찍 끝내는 날은 체크해야 바뀝니다. 지난 날은 적힌 시각대로 셉니다.</p>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" id="balance-close" type="button">닫기</button>
+                <button class="btn btn-primary" id="balance-apply" type="button">적용</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 휴가 사용 내역 창 -->
     <div id="vacation-modal" class="modal-overlay">
         <div class="modal">
@@ -278,6 +303,6 @@
     </div>
 
     <script src="holidays.js"></script>
-    <script src="app.js?v=45"></script>
+    <script src="app.js?v=48"></script>
 </body>
 </html>
