@@ -535,8 +535,47 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('stat-month').innerText = statMonthText;
         }
 
+        const two = showTwoMonths();
+        document.body.classList.toggle('two-months', two);
+        drawMonth(year, month);
+        if (two) drawMonth(year, month + 1);   // 위 숫자 칸은 왼쪽 달 기준 그대로
+
+        try {
+            calculateStats();
+        } catch (e) {
+            console.error('통계 계산 오류:', e);
+        }
+    }
+
+    // 다음 달을 함께 보여 준다(2026-12-24 사용자). 자동: 창 폭 1800px 이상이면 두 달. 직접 고른 값은 이 브라우저에만 기억한다(모니터마다 다르므로 동기화하지 않음)
+    const MONTHS_KEY = 'scheduler_months_pref', monthsSwitch = document.getElementById('monthsSwitch');
+    const wideForTwo = window.matchMedia('(min-width: 1800px)'), hasSwitch = window.matchMedia('(min-width: 861px)');
+    let monthsPref = 'auto';
+    try { monthsPref = localStorage.getItem(MONTHS_KEY) || 'auto'; } catch (e) {}
+    const showTwoMonths = () => hasSwitch.matches && (monthsPref === '2' || (monthsPref !== '1' && wideForTwo.matches));   // 단추가 없는 좁은 화면은 늘 한 달
+    const markMonthsPref = () => monthsSwitch.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pref === monthsPref)));
+    markMonthsPref();
+    monthsSwitch.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        monthsPref = b.dataset.pref;
+        try { localStorage.setItem(MONTHS_KEY, monthsPref); } catch (err) {}
+        markMonthsPref();
+        setTimeout(render, 0);   // 적던 칸의 저장(focusout 뒤 0초)이 먼저 끝난 다음에 그린다. 바로 그리면 톡 눌렀을 때 적던 내용이 사라진다
+    });
+    [wideForTwo, hasSwitch].forEach(m => m.addEventListener('change', () => render()));   // 입력 중이면 render가 끝날 때까지 미룬다
+
+    function drawMonth(y, m) {
+        const firstDayDate = new Date(y, m, 1), year = firstDayDate.getFullYear(), month = firstDayDate.getMonth();   // 12월 다음은 이듬해 1월
+        const box = document.createElement('div');
+        box.className = 'month';
+        box.innerHTML = `<h3 class="month-name">${year}년 ${month + 1}월</h3>
+            <div class="calendar-grid weekday-row">${['월', '화', '수', '목', '금'].map(w => `<div class="weekday">${w}</div>`).join('')}</div>
+            <div class="calendar-grid"></div>`;
+        const grid = box.lastElementChild;
+        calendarBody.appendChild(box);
+
         // 1. 해당 월의 모든 날짜 생성 (평일만)
-        const firstDayDate = new Date(year, month, 1);
         let firstDayOfWeek = firstDayDate.getDay(); // 0(일) ~ 6(토)
         
         // 월요일 기준 패딩 계산 (월=1, 화=2, ... 금=5, 토=6, 일=0)
@@ -550,7 +589,7 @@ document.addEventListener('DOMContentLoaded', () => {
         for (let i = 0; i < paddingDays; i++) {
             const padDiv = document.createElement('div');
             padDiv.className = 'day-cell empty';
-            calendarBody.appendChild(padDiv);
+            grid.appendChild(padDiv);
         }
 
         // 실제 날짜 셀 추가
@@ -561,18 +600,12 @@ document.addEventListener('DOMContentLoaded', () => {
             
             // 토(6), 일(0) 제외
             if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-                calendarBody.appendChild(createDayCell(date, false));
+                grid.appendChild(createDayCell(date, false));
                 // 휴대폰: 고치는 칸은 그 주 아래에 한 줄 전체로 연다(칸 자리에 넓히면 뒤 날짜들의 요일 줄이 밀림)
                 if (editDate && isNarrow() && (dayOfWeek === 5 || d === lastDay) && mondayOf(getLocalDateString(date)) === mondayOf(editDate)) {
-                    calendarBody.appendChild(makeEditRow(editDate));
+                    grid.appendChild(makeEditRow(editDate));
                 }
             }
-        }
-
-        try {
-            calculateStats();
-        } catch (e) {
-            console.error('통계 계산 오류:', e);
         }
     }
 
@@ -1672,14 +1705,18 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
     }
 
-    prevMonthBtn.onclick = () => { currentDate.setMonth(currentDate.getMonth() - 1); render(); };
-    nextMonthBtn.onclick = () => { currentDate.setMonth(currentDate.getMonth() + 1); render(); };
+    // 달을 옮길 때는 1일로 맞춘다(31일에 옮기면 30일까지인 달을 건너뛰었다). 그리기는 0초 뒤로 미뤄 적던 칸이 먼저 저장되게 한다(2026-12-24)
+    const moveMonth = (n) => { currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + n, 1); setTimeout(render, 0); };
+    prevMonthBtn.onclick = () => moveMonth(-1);
+    nextMonthBtn.onclick = () => moveMonth(1);
     // 오늘이 있는 달로 이동(2026-12-09 사용자)
     document.getElementById('today-btn').onclick = () => {
         currentDate = new Date();
-        render();
-        const t = calendarBody.querySelector('.day-cell.today');
-        if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        setTimeout(() => {
+            render();
+            const t = calendarBody.querySelector('.day-cell.today');
+            if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }, 0);
     };
 
     // --- File-based Backup & GitHub Sync ---

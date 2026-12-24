@@ -186,7 +186,13 @@ button { font: inherit; color: inherit; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
 .page-title { font-size: 1.85rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .page-desc { font-size: 0.95rem; color: var(--text-muted); margin-top: 0.2rem; }
-.month-nav { display: flex; gap: 0.4rem; }
+.month-nav { display: flex; align-items: center; gap: 0.4rem; }
+.months-switch { display: inline-flex; gap: 2px; padding: 3px; margin-right: 0.5rem; border-radius: 11px; background: var(--bg-muted); }
+.months-switch button { padding: 0.35rem 0.75rem; border: none; border-radius: 8px; background: transparent; color: var(--text-muted); font: inherit; font-size: 0.86rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.months-switch button:hover { color: var(--text-primary); }
+.months-switch button[aria-pressed="true"] { background: var(--bg-surface); color: var(--accent-text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+@media (max-width: 860px) { .months-switch { display: none; } }
+@media (min-width: 861px) { .page-head { flex-wrap: nowrap; } .page-head > div:first-child { min-width: 0; } .month-nav { flex: none; } }   /* 단추는 늘 오른쪽, 모자라면 설명 글이 두 줄로 */
 
 /* ---------- 카드·숫자 ---------- */
 .card {
@@ -210,6 +216,15 @@ button { font: inherit; color: inherit; }
 /* ---------- 달력 ---------- */
 .calendar-card { padding: 1rem 1rem 0.9rem; }
 .calendar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; }
+.months { display: grid; gap: 2rem; }
+.month { min-width: 0; }
+.month-name { margin: 0.1rem 0 0.5rem; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.month:only-child .month-name { display: none; }   /* 한 달만 볼 때는 화면 제목에 이미 있다 */
+/* 두 달 보기(2026-12-24 사용자): 두 달을 볼지는 app.js의 showTwoMonths가 정한다. 1440px보다 좁으면 나란히 놓을 자리가 없어 위아래로 놓는다 */
+@media (min-width: 1440px) {
+  .two-months .main-wrapper { max-width: 2150px; }
+  .two-months .months { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .weekday-row { margin-bottom: 0.4rem; }
 .weekday { text-align: center; padding: 0.2rem 0; font-size: 0.85rem; font-weight: 700; color: var(--text-muted); }
 
@@ -453,6 +468,22 @@ select.form-input { appearance: auto; }
 @media (min-width: 761px) and (max-width: 900px) {
   .live .ed-times { gap: 0.1rem; }
   .live .ed-times input { padding-left: 0.15rem; padding-right: 0.15rem; }
+}
+
+/* 두 달을 나란히 볼 때 칸이 좁아지는 폭: 시각과 '휴가(4h) 반차'가 잘리지 않게 여백을 줄인다 */
+@media (min-width: 1440px) and (max-width: 2050px) {
+  .two-months .live .ed-times { gap: 0.1rem; }
+  .two-months .live .ed-times input { padding-left: 0.1rem; padding-right: 0.1rem; }
+  .two-months .live .ed-box select { padding-left: 0.2rem; padding-right: 0.2rem; }
+}
+@media (min-width: 1440px) and (max-width: 1799px) {   /* 노트북에서 두 달을 골랐을 때 */
+  .two-months .main-wrapper { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .two-months .calendar-card { padding-left: 0.7rem; padding-right: 0.7rem; }
+  .two-months .months { gap: 1.2rem; }
+  .two-months .calendar-grid { gap: 0.3rem; }
+  .two-months .day-cell { padding-left: 0.3rem; padding-right: 0.3rem; }
+  .two-months .live .ed-times input { padding-left: 0; padding-right: 0; }
+  .two-months .live .ed-box select, .two-months .live .ed-box input, .two-months .live .ack-time { font-size: 0.76rem; }
 }
 
 /* 2026-12-09 설정 창: 근무시간 기본값(요일별 시무·종무, 근무형태별 다음 날 출근·전날 퇴근) */
