@@ -225,6 +225,13 @@ button { font: inherit; color: inherit; }
   .two-months .main-wrapper { max-width: 2150px; }
   .two-months .months { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* 두 달이 한 덩어리로 보이지 않게 달마다 카드를 따로 둔다. 바깥 카드는 투명하게(2026-12-24 사용자) */
+.two-months .calendar-card { padding: 0; background: none; border: none; box-shadow: none; }
+.two-months .months { gap: 1.25rem; }
+.two-months .month {
+  background: var(--bg-surface); border: 1px solid var(--border-color); box-shadow: var(--shadow-card);
+  border-radius: var(--radius-lg); padding: 0.9rem 0.8rem;
+}
 .weekday-row { margin-bottom: 0.4rem; }
 .weekday { text-align: center; padding: 0.2rem 0; font-size: 0.85rem; font-weight: 700; color: var(--text-muted); }
 
@@ -470,6 +477,22 @@ select.form-input { appearance: auto; }
   .live .ed-times input { padding-left: 0.15rem; padding-right: 0.15rem; }
 }
 
+/* 왼쪽 메뉴가 있는 좁은 창(861px부터): 칸이 100px 안팎이라 "08:54"가 "08:5"로 잘렸다(2026-12-24 화면으로 확인). 한 달·두 달 모두 */
+@media (min-width: 861px) and (max-width: 1250px) {
+  .live .ed-times { gap: 0.1rem; }
+  .live .ed-times input { padding-left: 0.1rem; padding-right: 0.1rem; }
+  .live .ed-box select { padding-left: 0.2rem; padding-right: 0.2rem; }
+}
+@media (min-width: 861px) and (max-width: 1100px) {
+  .main-wrapper { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .calendar-card { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .two-months .month { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .calendar-grid { gap: 0.3rem; }
+  .day-cell { padding-left: 0.3rem; padding-right: 0.3rem; }
+  .live .ed-times input { padding-left: 0; padding-right: 0; }
+  .live .ed-box select, .live .ed-box input, .live .ack-time { font-size: 0.76rem; }
+}
+
 /* 두 달을 나란히 볼 때 칸이 좁아지는 폭: 시각과 '휴가(4h) 반차'가 잘리지 않게 여백을 줄인다 */
 @media (min-width: 1440px) and (max-width: 2050px) {
   .two-months .live .ed-times { gap: 0.1rem; }
@@ -478,8 +501,8 @@ select.form-input { appearance: auto; }
 }
 @media (min-width: 1440px) and (max-width: 1799px) {   /* 노트북에서 두 달을 골랐을 때 */
   .two-months .main-wrapper { padding-left: 1.1rem; padding-right: 1.1rem; }
-  .two-months .calendar-card { padding-left: 0.7rem; padding-right: 0.7rem; }
-  .two-months .months { gap: 1.2rem; }
+  .two-months .month { padding: 0.8rem 0.5rem; }
+  .two-months .months { gap: 0.8rem; }
   .two-months .calendar-grid { gap: 0.3rem; }
   .two-months .day-cell { padding-left: 0.3rem; padding-right: 0.3rem; }
   .two-months .live .ed-times input { padding-left: 0; padding-right: 0; }
