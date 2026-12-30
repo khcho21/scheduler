@@ -15,7 +15,7 @@
             root.setAttribute('data-theme-pref', pref);
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=52">
+    <link rel="stylesheet" href="style.css?v=54">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0b8561">
     <link rel="apple-touch-icon" href="icon.png">
@@ -34,6 +34,7 @@
         };
         console.log("진단 스크립트 활성화됨");
     </script>
+    <link rel="stylesheet" href="sky.css?v=54">
 </head>
 <body>
     <div class="app-shell">
@@ -80,12 +81,10 @@
         </aside>
 
         <main class="main-wrapper">
-            <div class="page-head">
-                <div>
+            <section class="sky" id="sky" aria-label="이번 달 근무">
+                <div class="sky-top">
                     <h2 class="page-title" id="calendar-title">2026년 3월</h2>
-                    <p class="page-desc">평일 근무시간과 휴가를 기록합니다. 칸에 바로 적으면 됩니다. 다른 곳을 누르거나 Enter를 치면 저장, Esc는 되돌리기, 모두 비우면 지웁니다.</p>
-                </div>
-                <div class="month-nav">
+                    <div class="month-nav">
                     <!-- 한 번에 볼 달 수(2026-12-24). 자동은 창 폭을 따른다. 좁은 화면(860px 이하)에서는 숨김 -->
                     <div class="months-switch" id="monthsSwitch" role="group" aria-label="한 번에 볼 달 수">
                         <button type="button" data-pref="auto" title="창이 넓으면 두 달, 좁으면 한 달">자동</button>
@@ -100,47 +99,24 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
                     </button>
                 </div>
-            </div>
-
-            <section class="stat-grid">
-                <div class="stat-card">
-                    <div class="stat-label">목표 근로시간</div>
-                    <div class="stat-value" id="base-hours">160h</div>
-                    <div class="stat-desc">평일 × 8시간 (휴일 뺌)</div>
                 </div>
-                <div class="stat-card">
-                    <div class="stat-label">누적 근로시간</div>
-                    <div class="stat-value" id="total-hours">0h</div>
-                    <div class="stat-desc">인정 시간 합계</div>
+                <div class="sky-say">
+                    <div id="balance-bar" class="say" aria-live="polite"></div>
                 </div>
-                <div class="stat-card">
-                    <div class="stat-label">차이</div>
-                    <div class="stat-value" id="diff-hours">0h</div>
-                    <div class="stat-desc">+ 초과 · − 부족</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-label">총 연차</div>
-                    <div class="stat-value" id="vacation-total">0d</div>
-                    <div class="stat-desc" id="vacation-total-desc">이월분 포함</div>
-                </div>
-                <button class="stat-card stat-card-link" id="btn-vacation-detail" type="button">
-                    <div class="stat-label">잔여 휴가</div>
-                    <div class="stat-value stat-accent" id="vacation-remaining">0d</div>
-                    <div class="stat-desc">사용 내역 보기 ›</div>
-                </button>
+                <div class="plot" id="plot" aria-hidden="true"></div>
             </section>
-
-            <section class="balance-bar" id="balance-bar" aria-label="남은 근무시간" hidden></section>
+            <button class="leave" id="btn-vacation-detail" type="button">
+                <span class="leave-t">남은 휴가 <b id="vacation-remaining"></b></span>
+                <span class="pips" id="pips" aria-hidden="true"></span>
+                <span class="leave-d"><span id="vacation-total"></span> 가운데 · <span id="vacation-total-desc"></span></span>
+                <span class="leave-go">사용 내역</span>
+            </button>
 
             <section class="card calendar-card">
                 <div id="calendar-body" class="months">
                     <!-- 한 달(넓은 화면은 두 달)씩 app.js가 그린다 -->
                 </div>
-                <div class="legend">
-                    <span><i class="legend-dot dot-type"></i>근태 종류</span>
-                    <span class="legend-work"><i class="legend-dot dot-work"></i>시무~종무</span>
-                    <span><i class="legend-dot dot-holiday"></i>공휴일·쉬는 날</span>
-                </div>
+                <p class="hint">칸에 바로 적으면 됩니다. 다른 곳을 누르거나 Enter를 치면 저장, Esc는 되돌리기, 모두 비우면 지웁니다.</p>
             </section>
         </main>
     </div>
@@ -302,6 +278,7 @@
     </div>
 
     <script src="holidays.js"></script>
-    <script src="app.js?v=52"></script>
+    <script src="sky.js?v=54"></script>
+    <script src="app.js?v=54"></script>
 </body>
 </html>

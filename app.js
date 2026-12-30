@@ -216,9 +216,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const nextMonthBtn = document.getElementById('next-month');
     
 
-    const baseHoursEl = document.getElementById('base-hours');
-    const totalHoursEl = document.getElementById('total-hours');
-    const diffHoursEl = document.getElementById('diff-hours');
 
     // Sync & Auth UI Elements
     const syncSettingsBtn = document.getElementById('sync-settings-btn');
@@ -298,6 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <h1>프로그램이 완전히 종료되었습니다</h1>
                 <p>백그라운드 서버가 깨끗하게 꺼졌습니다. 이 브라우저 탭(창)을 닫으셔도 됩니다.</p>
                 <div class="bye-tip">💡 다음에 다시 사용하실 때는 Dock의 <strong>Scheduler</strong> 앱을 클릭하시면 언제든 다시 열립니다.</div></div>`;
+            setTimeout(() => { try { window.close(); } catch (e) {} }, 800);   // 종료하면 창도 닫기(서버가 크롬 탭을 닫는 것의 보조. 2026-12-17)
         });
     })();
 
@@ -419,7 +417,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const baseH = (targetWeekdays - holidayInWeekdays) * 8;
-        baseHoursEl.innerText = `${baseH}h`;
 
         // 2. Calculate Actual Accumulated Time
         Object.keys(data).forEach(dateStr => {
@@ -429,20 +426,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        const totalH = Math.floor(totalSeconds / 3600);
-        const totalM = Math.floor((totalSeconds % 3600) / 60);
-        totalHoursEl.innerText = `${totalH}h ${totalM}m`;
-
-        // 3. Difference
-        const diffS = totalSeconds - (baseH * 3600);
-        const diffH = Math.floor(Math.abs(diffS) / 3600);
-        const diffM = Math.floor((Math.abs(diffS) % 3600) / 60);
-        
-        diffHoursEl.innerText = (diffS >= 0 ? '+' : '-') + `${diffH}h ${diffM}m`;
-        diffHoursEl.style.color = diffS >= 0 ? 'var(--success-text)' : 'var(--danger-text)';
-
         monthSums = { base: baseH, total: totalSeconds };
         renderBalanceBar();
+        drawSky();
 
         // 4. Calculate Vacation Stats
         calculateVacationStats();
@@ -510,8 +496,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const displayRemaining = Number.isInteger(remaining) ? remaining : remaining.toFixed(1);
         const displayBudget = Number.isInteger(budget) ? budget : budget.toFixed(1);
 
-        vacationTotalEl.innerText = `${displayBudget}d`;
-        vacationRemainingEl.innerText = `${displayRemaining}d`;
+        vacationTotalEl.innerText = `${displayBudget}일`;
+        vacationRemainingEl.innerText = `${displayRemaining}일`; Sky.pips(document.getElementById("pips"), budget, remaining);
     }
 
     // 칸을 고치는 중이면 다시 그리기를 미룬다(휴대폰에서 고친 값이 실시간으로 들어와도 입력 중인 칸이 사라지지 않게)
@@ -564,6 +550,19 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(render, 0);   // 적던 칸의 저장(focusout 뒤 0초)이 먼저 끝난 다음에 그린다. 바로 그리면 톡 눌렀을 때 적던 내용이 사라진다
     });
     [wideForTwo, hasSwitch].forEach(m => m.addEventListener('change', () => render()));   // 입력 중이면 render가 끝날 때까지 미룬다
+
+    function drawSky() {   // 하늘 그림에 넘길 하루하루의 값. 계산은 모두 위의 함수를 그대로 쓴다
+        const y = currentDate.getFullYear(), m = currentDate.getMonth(), now = new Date(), today = getLocalDateString(now), days = [];
+        for (let d = 1, last = new Date(y, m + 1, 0).getDate(); d <= last; d++) {
+            const dt = new Date(y, m, d), dow = dt.getDay(), ds = getLocalDateString(dt); if (dow < 1 || dow > 5) continue;
+            const e = data[ds] && !data[ds]._deleted ? data[ds] : null, hol = e ? '' : holidayName(ds), type = e ? e.type || '' : hol ? '휴일' : '';
+            const def = e || hol ? null : workDefaults(ds), src = e ? { in: e.clockIn, out: e.clockOut } : def;
+            const has = src && (e || ds >= today) && timeOk(src.in) && timeOk(src.out) && !isNoTime(type);
+            days.push({ ds, d, dow, type, name: hol || holidayName(ds), note: e ? e.note || '' : '', plan: ds > today || !e, today: ds === today,
+                in: has ? toMin(src.in) : null, out: has ? toMin(src.out) : null, ack: e ? calculateAcknowledgedTime(ds, e) / 60 : null, now: now.getHours() * 60 + now.getMinutes() });
+        }
+        Sky.draw(document.getElementById('plot'), `${y}-${m}`, days);
+    }
 
     function drawMonth(y, m) {
         const firstDayDate = new Date(y, m, 1), year = firstDayDate.getFullYear(), month = firstDayDate.getMonth();   // 12월 다음은 이듬해 1월
@@ -656,6 +655,9 @@ document.addEventListener('DOMContentLoaded', () => {
             dayDiv.innerHTML += `<div class="entry-badge badge-type badge-hol">휴일</div><div class="entry-badge badge-note" title="${escapeHtml(holName)}">${escapeHtml(holName)}</div>`;
         }
 
+        const e0 = data[dateStr] && !data[dateStr]._deleted ? data[dateStr] : null, t0 = e0 ? e0.type || '' : holName ? '휴일' : '';
+        if (t0) dayDiv.classList.add(t0 === '휴일' ? 'k-hol' : /휴가|반차/.test(t0) ? 'k-leave' : 'k-type');
+        dayDiv.insertAdjacentHTML('afterbegin', Sky.strip({ type: t0, ci: e0 ? formatTimeForUI(e0.clockIn) : '', co: e0 ? formatTimeForUI(e0.clockOut) : '' }, defaultHoursFor(dateStr), isNoTime(t0)));
         dayDiv.onclick = () => startEdit(dateStr);
         return dayDiv;
     }
@@ -992,17 +994,21 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderBalanceBar() {
         const now = new Date(), past = currentDate.getFullYear() * 12 + currentDate.getMonth() < now.getFullYear() * 12 + now.getMonth();
         const p = past ? null : balancePlan();
-        balBar.hidden = past || !p.days.length;
-        if (balBar.hidden) return;
-        const can = p.open.filter(o => o.room > 0).length;
-        balBar.innerHTML = `<div class="bal-t"><span>앞으로 채울 시간 <b>${hm(Math.max(0, p.need))}</b></span><span>남은 날 예정 <b>${hm(p.future)}</b></span><span class="${p.diff < 0 ? 'bad' : 'good'}">예정대로면 <b>${p.diff === 0 ? '딱 맞음' : hm(Math.abs(p.diff)) + (p.diff < 0 ? ' 부족' : ' 남음')}</b>${balGoal ? ` (맞출 값 ${goalText(balGoal)})` : ''}${p.open.some(o => o.isNew) ? ' (빈 날은 기본 시각으로 셈)' : ''}</span></div>
-            <button class="btn btn-secondary" type="button" id="btn-balance"${can || p.up ? '' : ' disabled title="종무를 고칠 수 있는 날이 없습니다"'}>남은 날에 나누기</button>`;
+        const over = past || !p.days.length, v = over ? Math.round(monthSums.total / 60) - monthSums.base * 60 : p.diff;
+        const can = !over && (p.up || p.open.some(o => o.room > 0));
+        // 큰 글씨는 목표와의 차이, 아랫줄은 그 까닭(2026-12-30 사용자: "남습니다", "앞으로 채울 시간"이 헷갈린다)
+        const goal = hm(monthSums.base * 60), ahead = currentDate.getFullYear() * 12 + currentDate.getMonth() > now.getFullYear() * 12 + now.getMonth();
+        const big = v === 0 ? (over ? '목표에 <br>딱 맞았습니다' : '목표에 <br>딱 맞습니다') : `${Sky.dur(Math.abs(v))} <br>${v < 0 ? (over ? '모자랐습니다' : '모자랍니다') : (over ? '더 일했습니다' : '더 일합니다')}`;
+        const why = over ? `목표 <b>${goal}</b> · 일한 시간 <b>${hm(Math.round(monthSums.total / 60))}</b>`
+            : `${p.need > 0 ? `목표 <b>${goal}</b>까지 <b>${hm(p.need)}</b> 남음` : `목표 <b>${goal}</b>을 이미 채움`} · ${ahead ? '이 달에' : '오늘부터'} 잡힌 근무 <b>${hm(p.future)}</b>`;
+        balBar.innerHTML = `<p class="say-k">${over ? '이 달은' : '예정대로면'}${v ? ' 목표보다' : ''}</p><p class="say-v">${big}</p><p class="say-n">${why}</p>` +
+            (over ? '' : `<button class="sky-btn" type="button" id="btn-balance"${can ? '' : ' disabled title="종무를 고칠 수 있는 날이 없습니다"'}>남은 날에 나누기</button>`);
     }
     balBar.addEventListener('click', (e) => { if (e.target.closest('#btn-balance:not(:disabled)')) { balPick = {}; document.getElementById('balance-list').innerHTML = ''; fillGoal(); renderBalance(); balModal.style.display = 'flex'; } });
     function renderBalance() {
         const p = balancePlan(balPick), WD = '일월화수목금토', md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
         const chg = p.changes.filter(o => o.newOut !== o.out).length;
-        const say = (v) => v === 0 ? '목표에 딱 맞습니다' : `<b>${hm(Math.abs(v))}</b> ${v < 0 ? '모자랍니다' : '남습니다'}`;
+        const say = (v) => v === 0 ? '목표에 딱 맞습니다' : `<b>${hm(Math.abs(v))}</b> ${v < 0 ? '모자랍니다' : '더 일합니다'}`;
         const head = `예정대로면 ${say(p.diff)}. ` + (balGoal && p.gap ? `정한 값까지 <b>${hm(Math.abs(p.gap))}</b> ${p.up ? '더 일하면 됩니다' : '줄여도 됩니다'}. ` : '') +
             (chg ? `아래처럼 ${chg}일을 바꾸면 ${say(p.after)}.` : p.gap === 0 ? (balGoal ? '정한 값과 같습니다.' : '') : p.up ? '종무를 늦출 수 있는 날이 없습니다.' : Math.abs(p.gap) < 10 ? '차이가 10분보다 적어 그대로 둡니다.' : '종무를 당길 수 있는 날이 없습니다.');
         const warn = [];
@@ -1130,6 +1136,8 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="ed-msg"></div>`;
         dayDiv.appendChild(box);
         setNoTime(dayDiv, isNoTime(v.type));
+        if (v.type) dayDiv.classList.add(v.type === '휴일' ? 'k-hol' : /휴가|반차/.test(v.type) ? 'k-leave' : 'k-type');
+        dayDiv.insertAdjacentHTML('afterbegin', Sky.strip(v, def, isNoTime(v.type)));
     }
     function liveDate(ds) { const [y, m, d] = ds.split('-').map(Number); return new Date(y, m - 1, d); }
     function commitLive(cell, force) {
